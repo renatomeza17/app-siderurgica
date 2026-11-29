@@ -24,7 +24,7 @@ import pe.edu.unmsm.siderurgica.domain.rules.QuoteRules
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatusBadge(operation.status, operation.status == "ERROR")
                 Text(operation.title, style = MaterialTheme.typography.titleLarge)
-                Text(when(operation.kind) { "QUOTE" -> "Cotización anterior"; "SUPPLIER" -> "Proveedor"; "BUSINESS" -> "Operación comercial / inventario"; "PURCHASE_PHOTO" -> "Foto de entrega (envío separado de la recepción)"; "RECEIPT" -> "Comprobante PDF"; else -> "Imagen y documento" })
+                Text(when(operation.kind) { "QUOTE" -> "Cotización anterior"; "SUPPLIER" -> "Proveedor"; "BUSINESS" -> "Operación comercial / inventario"; "PURCHASE_PHOTO" -> "Foto de entrega (envío separado de la recepción)"; "DISPATCH_PHOTO" -> "Foto o firma de la entrega (envío separado de la entrega)"; "RECEIPT" -> "Comprobante PDF"; else -> "Imagen y documento" })
                 if (operation.kind in listOf("BUSINESS", "RECEIPT")) {
                     val command = runCatching { Gson().fromJson(operation.payload, pe.edu.unmsm.siderurgica.domain.model.BusinessCommand::class.java) }.getOrNull()
                     if (command != null) {
@@ -43,9 +43,14 @@ import pe.edu.unmsm.siderurgica.domain.rules.QuoteRules
                         if (command.type.isNotBlank()) Text("${command.type} · cantidad ${command.quantity} · ${command.reason}")
                         if (command.target.isNotBlank()) Text("Referencia: ${command.target}")
                         if (operation.kind == "RECEIPT") Text("Tipo: ${command.receiptType}")
+                        if (command.action.startsWith("DISPATCH")) {
+                            if (command.capturedAt > 0) Text("Ubicación: ${java.lang.String.format(java.util.Locale.ROOT, "%.5f, %.5f", command.latitude, command.longitude)} · precisión ±${command.accuracyMeters.toInt()} m · capturada ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(command.capturedAt))}")
+                            if (command.receiver.isNotBlank()) Text("Receptor: ${command.receiver} · evidencia ${if (command.evidence == "FIRMA") "firma" else "foto"}")
+                        }
                     }
                 }
                 if(operation.kind=="PURCHASE_PHOTO") Text("Reintentar esta foto no modifica el inventario. La recepción tiene su propio estado de envío.")
+                if(operation.kind=="DISPATCH_PHOTO") Text("Reintentar esta evidencia no modifica el despacho. La entrega tiene su propio estado de envío.")
                 if (operation.kind == "QUOTE") {
                     val draft = runCatching { Gson().fromJson(operation.payload, QuoteDraft::class.java) }.getOrNull()
                     if (draft != null) {

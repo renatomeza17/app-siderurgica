@@ -84,7 +84,11 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
                             if(record.status=="APROBADO")ConfirmButton("Confirmar venta","Confirma la operación comercial autorizada. Se comprobará y descontará el stock de todos los productos. Esta acción no verifica pagos bancarios.",!state.busy){vm.submit(BusinessCommand("SALE_CREATE",record.id))}
                             if(record.status=="FACTURADO")TextButton(onClick={navigate("sales")}){Text("Ver ventas y comprobantes")}
                         }
-                        "sales"->ReceiptActions(record)
+                        "sales"->{
+                            ReceiptActions(record)
+                            Notice("Después de subir el comprobante, el despacho de esta venta queda habilitado para su salida.")
+                            TextButton(onClick={navigate("dispatch")}){Text("Ver despachos")}
+                        }
                     }
                 }
             }

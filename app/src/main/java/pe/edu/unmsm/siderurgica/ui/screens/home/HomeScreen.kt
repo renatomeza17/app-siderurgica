@@ -44,6 +44,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
             ActionCard("Pedidos", "Aprueba y confirma disponibilidad", Icons.Default.List) { navigate("orders") }
             ActionCard("Ventas", "Consulta las ventas generadas", Icons.Default.ShoppingCart) { navigate("sales") }
         }
+        if (profile.canViewDispatch) ActionCard("Despachos", if (profile.canDispatch) "Registra salidas y entregas con GPS y evidencia" else "Consulta y prepara los despachos de tus ventas", Icons.Default.Place) { navigate("dispatch") }
         if (profile.canReadProducts) ActionCard("Consultar inventario", "Productos, disponibilidad y precio", Icons.Default.List) { navigate("products") }
         if (profile.canManageProducts) ActionCard("Abastecimiento", "Proveedores, presupuesto y recepción", Icons.Default.Build) { navigate("purchases") }
         ActionCard("Borradores y sincronización", "Revisa los envíos locales de esta cuenta", Icons.Default.Edit) { navigate("drafts") }
