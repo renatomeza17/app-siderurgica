@@ -5,7 +5,9 @@ import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
 import androidx.room.Room
 import pe.edu.unmsm.siderurgica.data.local.*
+import pe.edu.unmsm.siderurgica.data.location.LocationProvider
 import pe.edu.unmsm.siderurgica.data.remote.*
+import pe.edu.unmsm.siderurgica.ui.screens.dispatch.DispatchViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.suppliers.SupplierViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.documents.DocumentViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.drafts.DraftViewModel
@@ -31,6 +33,8 @@ val appModule = module {
     single { QueueRepository(androidContext(), get(), get()) }
     single { FirestoreSupplierRepository(get(), get()) }
     single { PurchaseEvidenceRepository(androidContext(),get(),get()) }
+    single { DispatchEvidenceRepository(androidContext(),get(),get()) }
+    single { LocationProvider(androidContext()) }
     single { DocumentRepository(get(), get(), get()) }
     single<RucApi> { Retrofit.Builder().baseUrl("https://api.decolecta.com/")
         .client(okhttp3.OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -40,6 +44,7 @@ val appModule = module {
     viewModel { SupplierViewModel(get(), get(), get()) }
     viewModel { DocumentViewModel(androidContext(), get()) }
     viewModel { DraftViewModel(get()) }
+    viewModel { DispatchViewModel(get(), get(), get()) }
     single { FirebaseServices(androidContext()) }
     single<AuthRepository> { FirebaseAuthRepository(get()) }
     single<ProfileRepository> { FirestoreProfileRepository(get(), get()) }
