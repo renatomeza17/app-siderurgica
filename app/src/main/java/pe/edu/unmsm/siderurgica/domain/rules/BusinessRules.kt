@@ -7,12 +7,15 @@ import java.math.RoundingMode
 object BusinessRules {
     const val MAX_LINES = 3
 
+
+
     fun automaticDiscount(quantity: Long): Long = when {
         quantity >= 100 -> 10
         quantity >= 50 -> 7
         quantity >= 10 -> 5
         else -> 0
     }
+
     val responseChannels = listOf("LLAMADA", "WHATSAPP", "CORREO", "PRESENCIAL", "OTRO")
     fun decision(reason: String, channel: String, quote: Boolean) {
         require(reason.trim().length in 5..240) { "Describe el sustento de la decisión (5–240 caracteres)." }
@@ -37,6 +40,11 @@ object BusinessRules {
             BusinessLine(p.id, p.name, d.quantity, d.priceCents, d.discountPercent, gross, net)
         }
     }
+
+
+
+
+
     fun tax(subtotal: Long) = SalesRules.taxCents(subtotal)
     fun total(lines: List<BusinessLine>): Triple<Long, Long, Long> {
         val subtotal = lines.fold(0L) { sum, l -> Math.addExact(sum, l.netCents) }

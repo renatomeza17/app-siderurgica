@@ -98,6 +98,7 @@ class FirestoreBusinessRepository(private val services: FirebaseServices,
         val order = c.action == "ORDER_CREATE"
         val kind = if(purchase) "compras_v2" else if(order) "pedidos_v2" else "cotizaciones_v2"
         val targetId = if(order && c.reference.isNotBlank()) c.reference else id
+
         val ref = db.collection(kind).document(targetId)
         require(!tx.get(ref).exists()) { "El documento ya fue creado." }
 
@@ -123,8 +124,10 @@ class FirestoreBusinessRepository(private val services: FirebaseServices,
             decodeLines(quote)
         } else BusinessRules.lines(c.lines,snapshots.map(::product),purchase)
         require(lines.size in 1..3 && lines.map { it.productId } == c.lines.map { it.productId }) { "Detalle inconsistente." }
+
         if(order) lines.forEach { l -> require(snapshots.first { it.id==l.productId }.getLong("stock")!! >= l.quantity) { "Stock insuficiente para ${l.name}." } }
         val amounts = BusinessRules.total(lines)
+
 
         if(purchase) PurchaseRules.metadata(c.budgetPeriod,c.deliveryDate,c.supplierQuote)
         val data = mapOf("owner" to owner,"client" to (if(purchase) supplier!!.getString("nombre").orEmpty() else c.client.trim()),
@@ -153,6 +156,7 @@ class FirestoreBusinessRepository(private val services: FirebaseServices,
     }
     private fun fulfill(tx: Transaction,id: String,owner: String,c: BusinessCommand) {
         val purchase = c.action == "PURCHASE_RECEIVE"
+      //
         val ref = db.collection(if(purchase) "compras_v2" else "pedidos_v2").document(c.target)
         val d=tx.get(ref)
         require(d.exists()) { "Documento no encontrado." }
@@ -163,6 +167,7 @@ class FirestoreBusinessRepository(private val services: FirebaseServices,
         //
         val saleRef = db.collection("ventas_v2").document(c.target)
         if(!purchase) require(!tx.get(saleRef).exists()) { "La venta ya existe." }
+
         val lines=decodeLines(d)
         val products=lines.map { tx.get(db.collection("productos").document(it.productId)) }
         val movements=lines.mapIndexed { i,l -> movement(id,

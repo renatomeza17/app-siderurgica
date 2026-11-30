@@ -52,6 +52,7 @@ class PendingSyncWorker(context: Context,
                 if (!transient && services.auth.currentUser?.uid == owner) pe.edu.unmsm.siderurgica.notifications.AppNotifications.show(applicationContext, operation.id, "No se pudo sincronizar", "Revisa la operación y su motivo en Borradores.")
                 retry = retry || transient
             }
+
         }
         return if (retry || dao.ready(owner).isNotEmpty()) Result.retry() else Result.success()
     }

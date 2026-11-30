@@ -15,6 +15,8 @@ class QueueRepository(
     private val services: FirebaseServices
 ) {
     fun owner(): String = services.auth.currentUser?.uid ?: error("Inicia sesión.")
+
+
     fun observe(): Flow<List<PendingOperation>> = dao.observe(owner())
 
     suspend fun save(
@@ -132,6 +134,8 @@ class QueueRepository(
             ExistingWorkPolicy.APPEND_OR_REPLACE, work
         )
     }
+
+
 
 
     fun cancel(uid: String) {

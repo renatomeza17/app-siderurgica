@@ -45,6 +45,10 @@ class BusinessViewModel(private val repo:BusinessRepository,private val commerce
                 require(c.clientId.isNotBlank()) { "Selecciona un cliente registrado." }
                 if(c.reference.isBlank()) BusinessRules.lines(c.lines,mutable.value.products)
             }
+
+
+
+
             "PURCHASE_CREATE" -> {
                 require(c.supplierRuc.isNotBlank()) { "Selecciona un proveedor." }
                 BusinessRules.lines(c.lines,mutable.value.products,true)
@@ -64,7 +68,15 @@ class BusinessViewModel(private val repo:BusinessRepository,private val commerce
             "ORDER_CREATE" to "Crear pedido","ORDER_STATE" to "Validar pedido","SALE_CREATE" to "Confirmar venta",
             "BUDGET_SET" to "Configurar presupuesto", "PURCHASE_STATE" to "Autorizar/cancelar compra", "PURCHASE_CREATE" to "Crear orden de compra","PURCHASE_RECEIVE" to "Recibir compra","MOVEMENT" to "Movimiento de stock")[c.action] ?: "Operación"
         if(c.action=="PURCHASE_RECEIVE" && send) queue.purchaseReceipt(c,receiptPhoto)
-        else queue.save("BUSINESS",label+" · "+c.client.ifBlank { c.target.take(12) },c,send)
+
+       //
+        else queue.save("BUSINESS",label+" · "+c.client.ifBlank
+        { c.target.take(12) },c,send)
+
+
+
+
+
         mutable.value=mutable.value.copy(saved=mutable.value.saved+1,message=if(c.action.startsWith("PURCHASE") || c.action=="BUDGET_SET") { if(send) "Cambios guardados para enviar. Actualiza en unos momentos para consultar el resultado." else "Borrador guardado. Puedes enviarlo desde Pendientes." } else if(send) "Operación en cola. Su estado definitivo se confirma en Borradores y sincronización; actualiza después el listado." else "Borrador guardado en SQLite, sin enviar.")
     }
     private fun action(block:suspend ()->Unit) {
