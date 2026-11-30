@@ -68,12 +68,13 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
     val profile = state.profile ?: return
     val tabs = buildList {
         add(Tab("home", "Inicio", Icons.Default.Home))
+        add(Tab("dashboard", "Panel", Icons.Default.DateRange))
         if (profile.canSell) add(Tab("quotes", "Ventas", Icons.Default.ShoppingCart))
         if (profile.canReadProducts) add(Tab("products", "Stock", Icons.Default.List))
         add(Tab("more", "Más", Icons.Default.Menu))
     }
     val pending = mapOf("purchases" to "Compras", "movements" to "Movimientos de stock")
-    val titles = mapOf("home" to "Siderúrgica Perú", "quotes" to "Gestión comercial", "products" to "Inventario", "more" to "Más opciones", "orders" to "Pedidos", "sales" to "Ventas", "suppliers" to "Proveedores", "documents" to "Documentos y códigos", "drafts" to "Borradores y sincronización", "dispatch" to "Despachos") + pending
+    val titles = mapOf("home" to "Siderúrgica Perú","dashboard" to "Dashboard gerencial", "quotes" to "Gestión comercial", "products" to "Inventario", "more" to "Más opciones", "orders" to "Pedidos", "sales" to "Ventas", "suppliers" to "Proveedores", "documents" to "Documentos y códigos", "drafts" to "Borradores y sincronización", "dispatch" to "Despachos") + pending
     fun navigate(destination: String) {
         if (tabs.any { it.route == destination }) nav.navigate(destination) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -96,6 +97,7 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
         Box(Modifier.fillMaxSize().padding(padding)) {
             NavHost(navController = nav, startDestination = "home") {
                 composable("home") { HomeScreen(state, ::navigate) }
+                composable("dashboard") {pe.edu.unmsm.siderurgica.ui.screens.dashboard.DashboardScreen(profile)}
                 composable("more") { MoreScreen(state, vm, ::navigate, biometric, biometricAvailable, onBiometric) }
                 composable("products") {
                     if (profile.canReadProducts) ProductScreen(profile.canManageProducts, { navigate("home") }, onPurchases={navigate("purchases")})
