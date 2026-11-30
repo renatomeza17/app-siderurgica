@@ -79,5 +79,7 @@ dependencies {
     implementation("com.google.firebase:firebase-appcheck:20.1.0")
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
     implementation("com.google.firebase:firebase-appcheck-playintegrity:20.1.0")
+    implementation("com.patrykandpatrick.vico:compose:2.1.3")
+    implementation("com.patrykandpatrick.vico:compose-m3:2.1.3")
     testImplementation("junit:junit:4.13.2")
 }
