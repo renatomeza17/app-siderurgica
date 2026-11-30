@@ -21,6 +21,7 @@ import pe.edu.unmsm.siderurgica.ui.screens.home.HomeViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.products.ProductViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.quotes.QuoteViewModel
 import pe.edu.unmsm.siderurgica.ui.screens.sales.SalesViewModel
+import pe.edu.unmsm.siderurgica.ui.screens.dashboard.DashboardViewModel
 
 val appModule = module {
     single { Room.databaseBuilder(androidContext(), LocalDatabase::class.java, "siderurgica-firebase-local.db").build() }
@@ -58,6 +59,7 @@ val appModule = module {
     viewModel { RegisterViewModel(get()) }
     viewModel { HomeViewModel(get(), get()) }
     viewModel { ProductViewModel(get()) }
+    viewModel { DashboardViewModel(get(), get()) }
     viewModel { QuoteViewModel(get(), get(), get()) }
     viewModel { SalesViewModel(get()) }
     // HU13 · Asistente IA (Gemini) y recomendaciones de reposición
