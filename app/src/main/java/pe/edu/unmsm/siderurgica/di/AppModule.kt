@@ -60,4 +60,8 @@ val appModule = module {
     viewModel { ProductViewModel(get()) }
     viewModel { QuoteViewModel(get(), get(), get()) }
     viewModel { SalesViewModel(get()) }
+    // HU13 · Asistente IA (Gemini) y recomendaciones de reposición
+    single { pe.edu.unmsm.siderurgica.data.assistant.AssistantDataSource(get(), get(), get()) }
+    single { pe.edu.unmsm.siderurgica.data.assistant.GeminiAssistant(get()) }
+    viewModel { pe.edu.unmsm.siderurgica.ui.assistant.AssistantViewModel(get()) }
 }

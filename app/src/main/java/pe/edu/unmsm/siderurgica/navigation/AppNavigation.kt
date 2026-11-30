@@ -89,6 +89,8 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
             tabs.forEach { tab -> NavigationBarItem(selected = route == tab.route || (tab.route == "quotes" && route in listOf("orders", "sales")) || (tab.route == "more" && (route in pending || route in listOf("suppliers", "documents", "drafts", "dispatch"))),
                 onClick = { navigate(tab.route) }, icon = { Icon(tab.icon, tab.title) }, label = { Text(tab.title) }) }
         } },
+        // HU13 · Globo del asistente IA, abajo a la derecha sobre "Más".
+        floatingActionButton = { pe.edu.unmsm.siderurgica.ui.assistant.AssistantBubble(profile, ::navigate) },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {

@@ -14,6 +14,9 @@ val rucConfig = Properties().apply {
 // Academic demo: read the provider credential locally, never from a worker-facing screen.
 // This keeps it out of Git but does not make it unrecoverable from a compiled APK.
 val decolectaToken = rucConfig.getProperty("DECOLECTA_TOKEN", "").trim().removePrefix("Bearer ").trim()
+// HU13: modelo de Gemini para Firebase AI Logic. Se puede cambiar con GEMINI_MODEL en local.properties.
+val geminiModel = rucConfig.getProperty("GEMINI_MODEL", "gemini-2.5-flash").trim()
+require(geminiModel.matches(Regex("[a-z0-9.-]{3,60}"))) { "Revisa el formato de GEMINI_MODEL en local.properties." }
 require(decolectaToken.isEmpty() || (decolectaToken.length in 8..2000 && decolectaToken.matches(Regex("[A-Za-z0-9._~+/=-]+")))) { "Revisa el formato de DECOLECTA_TOKEN en local.properties." }
 android {
     namespace = "pe.edu.unmsm.siderurgica"
@@ -23,8 +26,9 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("String", "DECOLECTA_TOKEN", "\"$decolectaToken\"")
-        versionCode = 7
-        versionName = "0.7.0-sprint4-hu10"
+        buildConfigField("String", "GEMINI_MODEL", "\"$geminiModel\"")
+        versionCode = 8
+        versionName = "0.7.0-sprint4-HU13"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -68,5 +72,12 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    // HU13 · IA 2 y 3: Gemini mediante Firebase AI Logic
+    implementation("com.google.firebase:firebase-ai:18.2.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    // HU13 · App Check (AI Logic lo exige): proveedor debug para pruebas y Play Integrity para Play Store
+    implementation("com.google.firebase:firebase-appcheck:20.1.0")
+    implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
+    implementation("com.google.firebase:firebase-appcheck-playintegrity:20.1.0")
     testImplementation("junit:junit:4.13.2")
 }
