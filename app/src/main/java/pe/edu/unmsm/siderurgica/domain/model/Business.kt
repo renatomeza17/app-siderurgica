@@ -20,7 +20,10 @@ data class BusinessCommand(val action: String = "", val target: String = "", val
     val supplierRuc: String = "", val budgetCents: Long = 0, val type: String = "", val quantity: Long = 0,
     val expectedStock: Long = -1, val reason: String = "", val clientId: String = "", val receiptType: String = "BOLETA", val responseChannel: String = "", val budgetPeriod: String = "", val deliveryDate: String = "",
     val supplierQuote: String = "", val receiptDocument: String = "", val receiptNotes: String = "",
-    val receivedBy: String = "", val receivedAt: Long = 0)
+    val receivedBy: String = "", val receivedAt: Long = 0,
+    // HU10: ubicación capturada en el teléfono, receptor y tipo de evidencia de la entrega.
+    val latitude: Double = 0.0, val longitude: Double = 0.0, val accuracyMeters: Double = 0.0,
+    val capturedAt: Long = 0, val receiver: String = "", val evidence: String = "")
 
 data class PurchaseBudget(val period: String = "", val totalCents: Long = 0, val reservedCents: Long = 0, val spentCents: Long = 0) {
     val availableCents: Long get() = totalCents - reservedCents - spentCents

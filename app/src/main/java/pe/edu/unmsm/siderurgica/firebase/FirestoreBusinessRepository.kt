@@ -9,9 +9,11 @@ import pe.edu.unmsm.siderurgica.data.local.*
 import pe.edu.unmsm.siderurgica.domain.model.*
 import pe.edu.unmsm.siderurgica.domain.repository.BusinessRepository
 import pe.edu.unmsm.siderurgica.domain.rules.BusinessRules
+import pe.edu.unmsm.siderurgica.domain.rules.DispatchRules
 import pe.edu.unmsm.siderurgica.domain.rules.PurchaseRules
 
-class FirestoreBusinessRepository(private val services: FirebaseServices, private val cache: DeviceCache) : BusinessRepository {
+class FirestoreBusinessRepository(private val services: FirebaseServices,
+                                  private val cache: DeviceCache) : BusinessRepository {
     private val db get() = services.database
     private val gson = Gson()
     private fun owner() = services.auth.currentUser?.uid ?: error("Inicia sesión.")
@@ -46,6 +48,9 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
                 .copy(id=d.id, createdAt=d.getTimestamp("createdAt")?.toDate()?.time ?: 0)
         }.sortedByDescending { it.createdAt }
     }
+    override suspend fun dispatches(): List<Dispatch> = cached("v2-dispatches") {
+        db.collection("despachos_v2").get(Source.SERVER).await().documents.map(::dispatch).sortedByDescending { it.createdAt }
+    }
     override suspend fun execute(id: String, owner: String, command: BusinessCommand) {
         require(owner() == owner) { "La operación pertenece a otra cuenta." }
         val audit = db.collection("operaciones_v2").document(id)
@@ -53,7 +58,10 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
             val done = tx.get(audit)
             val fingerprint = gson.toJson(command)
             if (done.exists()) {
-                require(done.getString("owner") == owner && gson.fromJson(done.getString("payload"), BusinessCommand::class.java) == command) { "Identificador de operación reutilizado." }
+                require(done.getString("owner") ==
+                        owner && gson.fromJson(done.getString("payload"),
+                    BusinessCommand::class.java) == command) {
+                    "Identificador de operación reutilizado." }
             } else {
                 when(command.action) {
                     "CLIENT_CREATE" -> {
@@ -63,20 +71,28 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
                         require(!old.exists()) { "Ya existe un cliente con ese RUC." }
                         tx.set(ref, mapOf("name" to command.client.trim(), "ruc" to command.ruc, "owner" to owner, "createdAt" to FieldValue.serverTimestamp()))
                     }
-                    "QUOTE_CREATE", "ORDER_CREATE", "PURCHASE_CREATE" -> create(tx,id,owner,command)
+                    "QUOTE_CREATE", "ORDER_CREATE", "PURCHASE_CREATE" ->
+                        create(tx,id,owner,command)
                     "QUOTE_STATE", "ORDER_STATE" -> state(tx,id,owner,command)
                     "SALE_CREATE", "PURCHASE_RECEIVE" -> fulfill(tx,id,owner,command)
+                    "DISPATCH_PREPARE" -> dispatchPrepare(tx,id,command)
+                    "DISPATCH_START", "DISPATCH_DELIVER" -> dispatchMove(tx,id,owner,command)
+
                     "BUDGET_SET" -> budget(tx,id,owner,command)
                     "PURCHASE_STATE" -> purchaseState(tx,id,owner,command)
                     "MOVEMENT" -> manual(tx,id,owner,command)
                     else -> error("Operación comercial desconocida.")
                 }
-                tx.set(audit, mapOf("owner" to owner, "action" to command.action, "target" to command.target,
+                tx.set(audit, mapOf("owner" to owner, "action" to command.action,
+                    "target" to command.target,
                     "payload" to fingerprint, "createdAt" to FieldValue.serverTimestamp()))
             }
         }.await()
     }
-    private fun product(d: DocumentSnapshot) = Product(d.id,d.getString("nombre").orEmpty(),d.getString("categoria").orEmpty(),d.getLong("precioCentimos") ?: 0,d.getLong("stock") ?: 0,d.getLong("stockMinimo") ?: 0)
+
+    private fun product(d: DocumentSnapshot) = Product(d.id,
+        d.getString("nombre").orEmpty(),
+        d.getString("categoria").orEmpty(),d.getLong("precioCentimos") ?: 0,d.getLong("stock") ?: 0,d.getLong("stockMinimo") ?: 0)
     private fun create(tx: Transaction,id: String,owner: String,c: BusinessCommand) {
         val purchase = c.action == "PURCHASE_CREATE"
         val order = c.action == "ORDER_CREATE"
@@ -84,12 +100,18 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
         val targetId = if(order && c.reference.isNotBlank()) c.reference else id
         val ref = db.collection(kind).document(targetId)
         require(!tx.get(ref).exists()) { "El documento ya fue creado." }
-        val quote = if(order && c.reference.isNotBlank()) tx.get(db.collection("cotizaciones_v2").document(c.reference)) else null
-        val client = if(purchase) null else tx.get(db.collection("clientes_v2").document(c.clientId))
-        val supplier = if(purchase) tx.get(db.collection("proveedores").document(c.supplierRuc)) else null
-        if(purchase) require(supplier?.exists() == true) { "Selecciona un proveedor registrado y sincronizado." }
+
+        val quote = if(order && c.reference.isNotBlank()) tx.get(db.collection("" +
+                "cotizaciones_v2").document(c.reference)) else null
+        val client = if(purchase) null else tx.get(db.collection("" +
+                "clientes_v2").document(c.clientId))
+        val supplier = if(purchase) tx.get(db.collection("" +
+                "proveedores").document(c.supplierRuc)) else null
+        if(purchase) require(supplier?.exists() == true) { "" +
+                "Selecciona un proveedor registrado y sincronizado." }
         else {
-            require(client?.exists() == true) { "Sincroniza primero el cliente seleccionado." }
+            require(client?.exists() == true) { "Sincroniza" +
+                    " primero el cliente seleccionado." }
             require(client?.getString("name") == c.client.trim() && client.getString("ruc") == c.ruc) { "Los datos del cliente cambiaron." }
             BusinessRules.client(c.client,c.ruc)
         }
@@ -103,18 +125,21 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
         require(lines.size in 1..3 && lines.map { it.productId } == c.lines.map { it.productId }) { "Detalle inconsistente." }
         if(order) lines.forEach { l -> require(snapshots.first { it.id==l.productId }.getLong("stock")!! >= l.quantity) { "Stock insuficiente para ${l.name}." } }
         val amounts = BusinessRules.total(lines)
+
         if(purchase) PurchaseRules.metadata(c.budgetPeriod,c.deliveryDate,c.supplierQuote)
         val data = mapOf("owner" to owner,"client" to (if(purchase) supplier!!.getString("nombre").orEmpty() else c.client.trim()),
             "ruc" to (if(purchase) c.supplierRuc else c.ruc),"clientId" to c.clientId,
             "lines" to lines.map(::lineMap),"status" to "PENDIENTE", "subtotalCents" to amounts.first,"taxCents" to amounts.second,
             "totalCents" to amounts.third,"reference" to c.reference,"supplierRuc" to c.supplierRuc,"budgetCents" to (if(purchase) 0L else c.budgetCents),
             "lastOperation" to id,"createdAt" to FieldValue.serverTimestamp())
-        tx.set(ref,if(purchase) data + mapOf("budgetPeriod" to c.budgetPeriod,"deliveryDate" to c.deliveryDate,"supplierQuote" to c.supplierQuote.trim()) else data)
+        tx.set(ref,if(purchase) data + mapOf("budgetPeriod" to c.budgetPeriod,"deliveryDate" to
+                c.deliveryDate,"supplierQuote" to c.supplierQuote.trim()) else data)
         if(quote != null) tx.update(quote.reference,mapOf("status" to "CONVERTIDA","lastOperation" to id,"updatedAt" to FieldValue.serverTimestamp()))
     }
     private fun state(tx: Transaction,id: String,owner: String,c: BusinessCommand) {
         val quote = c.action == "QUOTE_STATE"
         BusinessRules.decision(c.reason, c.responseChannel, quote)
+
         val ref = db.collection(if(quote) "cotizaciones_v2" else "pedidos_v2").document(c.target)
         val d = tx.get(ref)
         require(d.exists() && d.getString("status") == "PENDIENTE") { "El documento ya no está pendiente. Actualiza el listado." }
@@ -135,11 +160,16 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
         val budgetRef=if(purchase) db.collection("presupuestos_compras").document(d.getString("budgetPeriod")?:error("Orden histórica: crea una orden nueva con período.")) else null
         val budget=budgetRef?.let { tx.get(it) }
         if(purchase) PurchaseRules.receipt(c.receiptDocument,c.receiptNotes)
+        //
         val saleRef = db.collection("ventas_v2").document(c.target)
         if(!purchase) require(!tx.get(saleRef).exists()) { "La venta ya existe." }
         val lines=decodeLines(d)
         val products=lines.map { tx.get(db.collection("productos").document(it.productId)) }
-        val movements=lines.mapIndexed { i,l -> movement(id,l.productId,l.name,if(purchase) "COMPRA" else "VENTA",products[i].getLong("stock") ?: error("Stock inexistente."),l.quantity,-1,if(purchase) "Recepción de compra" else "Confirmación de venta",owner,c.target) }
+        val movements=lines.mapIndexed { i,l -> movement(id,
+            l.productId,l.name,if(purchase) "COMPRA" else "VENTA",
+            products[i].getLong("stock") ?: error("Stock inexistente."),
+            l.quantity,-1,if(purchase) "Recepción de compra" else
+                "Confirmación de venta",owner,c.target) }
         if(purchase) {
             val reserved=budget!!.getLong("reservedCents")?:0
             val spent=budget.getLong("spentCents")?:0
@@ -149,6 +179,8 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
             tx.set(db.collection("recepciones_v2").document(c.target),mapOf("orderId" to c.target,"operationId" to id,"receivedBy" to owner,"createdAt" to FieldValue.serverTimestamp(),"document" to c.receiptDocument.trim(),"notes" to c.receiptNotes.trim(),"lines" to lines.map(::lineMap)))
         }
         if(!purchase) tx.set(saleRef,d.data!!.filterKeys { it !in listOf("updatedAt","lastOperation","createdAt") } + mapOf("status" to "CONFIRMADA","reference" to c.target,"lastOperation" to id,"createdAt" to FieldValue.serverTimestamp()))
+        // HU10: el despacho nace PENDIENTE en la misma transacción que confirma la venta (sin importes, no mueve stock).
+        if(!purchase) tx.set(db.collection("despachos_v2").document(c.target),dispatchData(c.target,id,d.getString("client").orEmpty(),d.getString("ruc").orEmpty(),lines))
         tx.update(ref,mapOf("status" to (if(purchase) "RECIBIDA" else "FACTURADO"),"lastOperation" to id,"updatedAt" to FieldValue.serverTimestamp()) + if(purchase) mapOf("receivedBy" to owner,"receivedAt" to FieldValue.serverTimestamp(),"receiptDocument" to c.receiptDocument.trim(),"receiptNotes" to c.receiptNotes.trim()) else emptyMap())
         movements.forEach { m -> writeMovement(tx,id,m) }
     }
@@ -193,6 +225,51 @@ class FirestoreBusinessRepository(private val services: FirebaseServices, privat
         val key=id+"_"+m["productId"]
         tx.set(db.collection("movimientos_v2").document(key),m)
         tx.update(db.collection("productos").document(m["productId"] as String),mapOf("stock" to m["afterStock"],"lastMovement" to key,"updatedAt" to FieldValue.serverTimestamp()))
+    }
+    // ---- HU10: despachos ----
+    private fun dispatchData(saleId:String,operation:String,client:String,ruc:String,lines:List<BusinessLine>): Map<String,Any> = mapOf(
+        "ventaId" to saleId, "cliente" to client, "ruc" to ruc,
+        "lines" to lines.map { mapOf("name" to it.name,"quantity" to it.quantity) },
+        "status" to DispatchRules.PENDING,"comprobanteTipo" to "","lastOperation" to operation,
+        "createdAt" to FieldValue.serverTimestamp(),"updatedAt" to FieldValue.serverTimestamp())
+    private fun dispatchPrepare(tx:Transaction,id:String,c:BusinessCommand) {
+        DispatchRules.target(c.target)
+        val ref=db.collection("despachos_v2").document(c.target)
+        val sale=tx.get(db.collection("ventas_v2").document(c.target))
+        require(sale.exists() && sale.getString("status")=="CONFIRMADA") { "Solo se prepara el despacho de una venta confirmada." }
+        require(!tx.get(ref).exists()) { "Esta venta ya tiene un despacho." }
+        tx.set(ref,dispatchData(c.target,id,sale.getString("client").orEmpty(),sale.getString("ruc").orEmpty(),decodeLines(sale)))
+    }
+    private fun dispatchMove(tx:Transaction,id:String,owner:String,c:BusinessCommand) {
+        DispatchRules.target(c.target)
+        val ref=db.collection("despachos_v2").document(c.target)
+        val d=tx.get(ref)
+        require(d.exists()) { "Despacho no encontrado. Actualiza el listado." }
+        val status=d.getString("status").orEmpty()
+        DispatchRules.location(c.latitude,c.longitude,c.accuracyMeters,c.capturedAt)
+        val point: Map<String,Any> = mapOf("lat" to c.latitude,"lng" to c.longitude,"accuracy" to c.accuracyMeters,
+            "capturedAt" to com.google.firebase.Timestamp(java.util.Date(c.capturedAt)),"by" to owner)
+        val change: Map<String,Any> = if(c.action=="DISPATCH_START") {
+            DispatchRules.start(status,d.getString("comprobanteTipo").orEmpty())
+            mapOf("status" to DispatchRules.EN_ROUTE,"salida" to point)
+        } else {
+            DispatchRules.deliver(status)
+            val receiver=DispatchRules.receiver(c.receiver)
+            DispatchRules.evidenceKind(c.evidence)
+            mapOf("status" to DispatchRules.DELIVERED,"entrega" to (point + mapOf("receptor" to receiver,"evidencia" to c.evidence)))
+        }
+        tx.update(ref,change + mapOf("lastOperation" to id,"updatedAt" to FieldValue.serverTimestamp()))
+    }
+    private fun geo(value:Any?): GeoStamp? = (value as? Map<*,*>)?.let { m -> GeoStamp(
+        (m["lat"] as? Number)?.toDouble() ?: 0.0,(m["lng"] as? Number)?.toDouble() ?: 0.0,(m["accuracy"] as? Number)?.toDouble() ?: 0.0,
+        (m["capturedAt"] as? com.google.firebase.Timestamp)?.toDate()?.time ?: 0,m["by"] as? String ?: "") }
+    private fun dispatch(d:DocumentSnapshot): Dispatch {
+        val delivery=d.get("entrega") as? Map<*,*>
+        val lines=(d.get("lines") as? List<*>).orEmpty().mapNotNull { it as? Map<*,*> }
+            .map { DispatchLine(it["name"] as? String ?: "",(it["quantity"] as? Number)?.toLong() ?: 0) }
+        return Dispatch(d.id,d.getString("cliente").orEmpty(),d.getString("ruc").orEmpty(),lines,d.getString("status").orEmpty(),
+            d.getString("comprobanteTipo").orEmpty(),geo(d.get("salida")),geo(delivery),delivery?.get("receptor") as? String ?: "",
+            delivery?.get("evidencia") as? String ?: "",d.getTimestamp("createdAt")?.toDate()?.time ?: 0,d.getTimestamp("updatedAt")?.toDate()?.time ?: 0)
     }
     private fun decodeLines(d:DocumentSnapshot): List<BusinessLine> = gson.fromJson(gson.toJson(d.get("lines")),object:TypeToken<List<BusinessLine>>(){}.type)
     private fun lineMap(l:BusinessLine) = mapOf("productId" to l.productId,"name" to l.name,"quantity" to l.quantity,"unitCents" to l.unitCents,"discountPercent" to l.discountPercent,"grossCents" to l.grossCents,"netCents" to l.netCents)

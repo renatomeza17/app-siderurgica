@@ -6,5 +6,6 @@ interface BusinessRepository {
     suspend fun purchaseBudget(period: String): PurchaseBudget
     suspend fun currentRole(): String
     suspend fun movements(): List<StockMovement>
+    suspend fun dispatches(): List<Dispatch>
     suspend fun execute(id: String, owner: String, command: BusinessCommand)
 }

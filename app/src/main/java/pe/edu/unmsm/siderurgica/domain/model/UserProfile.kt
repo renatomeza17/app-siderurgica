@@ -12,5 +12,8 @@ data class UserProfile(
     val canReadProducts get() = active && role in setOf(Role.ADMIN, Role.VENTAS, Role.ALMACEN)
     val canManageProducts get() = active && role in setOf(Role.ADMIN, Role.ALMACEN)
     val canSell get() = active && role in setOf(Role.ADMIN, Role.VENTAS)
+    /** Registra salida y entrega. VENTAS solo prepara el despacho y adjunta el comprobante. */
+    val canDispatch get() = active && role in setOf(Role.ADMIN, Role.ALMACEN)
+    val canViewDispatch get() = canDispatch || canSell
 }
 data class AuthAccount(val uid: String, val email: String, val verified: Boolean)

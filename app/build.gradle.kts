@@ -23,8 +23,8 @@ android {
         minSdk = 26
         targetSdk = 35
         buildConfigField("String", "DECOLECTA_TOKEN", "\"$decolectaToken\"")
-        versionCode = 6
-        versionName = "0.6.0-sprints123"
+        versionCode = 7
+        versionName = "0.7.0-sprint4-hu10"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -48,6 +48,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.14.1")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))

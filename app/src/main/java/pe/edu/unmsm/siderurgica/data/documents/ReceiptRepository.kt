@@ -3,6 +3,7 @@ package pe.edu.unmsm.siderurgica.data.documents
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
@@ -59,7 +60,7 @@ class ReceiptRepository(private val context:Context,private val services:Firebas
         require(owner()==uid){"Operación de otra cuenta."}
         val id=key(saleId,type)
         val metadata=services.database.collection("comprobantes_v2").document(uid).collection("items").document(id)
-        if(metadata.get(Source.SERVER).await().exists())return
+        if(metadata.get(Source.SERVER).await().exists()){register(saleId,type,metadata,null);return}
         val doc=services.database.collection("ventas_v2").document(saleId).get(Source.SERVER).await()
         require(doc.exists()){ "Venta no encontrada." }
         val sale=Gson().fromJson(Gson().toJson(doc.data!!.filterKeys{it !in listOf("createdAt","updatedAt","decisionAt")}),BusinessRecord::class.java)
@@ -69,7 +70,22 @@ class ReceiptRepository(private val context:Context,private val services:Firebas
         val path="usuarios/$uid/comprobantes/$id.pdf"
         val storage=FirebaseStorage.getInstance().apply{maxUploadRetryTimeMillis=60_000;maxOperationRetryTimeMillis=30_000}
         storage.reference.child(path).putFile(android.net.Uri.fromFile(pdf),StorageMetadata.Builder().setContentType("application/pdf").build()).await()
-        services.database.runTransaction{tx->if(!tx.get(metadata).exists())tx.set(metadata,mapOf("saleId" to saleId,"type" to type,"storagePath" to path,"createdAt" to FieldValue.serverTimestamp()))}.await()
+        register(saleId,type,metadata,mapOf("saleId" to saleId,"type" to type,"storagePath" to path,"createdAt" to FieldValue.serverTimestamp()))
+    }
+    /**
+     * Registra los metadatos del comprobante (si faltan) y, en la misma transacción, marca comprobanteTipo en
+     * despachos_v2/{ventaId} cuando el despacho existe, sigue PENDIENTE y aún no tiene comprobante (HU10).
+     * Las ventas anteriores a HU10 no tienen despacho: en ese caso solo se guardan los metadatos.
+     */
+    private suspend fun register(saleId:String,type:String,metadata:DocumentReference,data:Map<String,Any>?) {
+        val dispatch=services.database.collection("despachos_v2").document(saleId)
+        services.database.runTransaction{tx->
+            val saved=tx.get(metadata).exists()
+            val d=tx.get(dispatch)
+            if(!saved&&data!=null)tx.set(metadata,data)
+            if(d.exists()&&d.getString("status")=="PENDIENTE"&&d.getString("comprobanteTipo").isNullOrBlank())
+                tx.update(dispatch,mapOf("comprobanteTipo" to type,"lastOperation" to java.util.UUID.randomUUID().toString(),"updatedAt" to FieldValue.serverTimestamp()))
+        }.await()
     }
     suspend fun download(saleId:String,type:String):File {
         val uid=owner()
