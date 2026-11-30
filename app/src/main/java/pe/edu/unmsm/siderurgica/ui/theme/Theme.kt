@@ -5,6 +5,40 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+data class DashboardPalette(
+    val success: Color,
+    val warning: Color,
+    val purchase: Color,
+    val chartPrimary: Color,
+    val chartSecondary: Color
+)
+
+val LocalDashboardPalette = staticCompositionLocalOf {
+    DashboardPalette(
+        success = Color(0xFF167A4B),
+        warning = Color(0xFFF59E0B),
+        purchase = Color(0xFFF97316),
+        chartPrimary = Color(0xFF7C3AED),
+        chartSecondary = Color(0xFF06B6D4)
+    )
+}
+
+private val LightDashboardPalette = DashboardPalette(
+    success = Color(0xFF167A4B),
+    warning = Color(0xFFF59E0B),
+    purchase = Color(0xFFF97316),
+    chartPrimary = Color(0xFF7C3AED),
+    chartSecondary = Color(0xFF06B6D4)
+)
+
+private val DarkDashboardPalette = DashboardPalette(
+    success = Color(0xFF6DDBA1),
+    warning = Color(0xFFFFC24B),
+    purchase = Color(0xFFFFA66E),
+    chartPrimary = Color(0xFFC4B5FD),
+    chartSecondary = Color(0xFF67E8F9)
+)
+
 private val Light = lightColorScheme(
     primary = Color(0xFF174C61), onPrimary = Color.White,
     primaryContainer = Color(0xFFD6EAF0), onPrimaryContainer = Color(0xFF103544),
@@ -24,6 +58,14 @@ private val Dark = darkColorScheme(
     surface = Color(0xFF162630), onSurface = Color(0xFFE1EAF0),
     surfaceVariant = Color(0xFF263C47), onSurfaceVariant = Color(0xFFB7C9D2)
 )
+
 @Composable fun SteelTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+     CompositionLocalProvider(
+        LocalDashboardPalette provides if (dark) DarkDashboardPalette else LightDashboardPalette
+    ) {
+        MaterialTheme(
+            colorScheme = if (dark) Dark else Light,
+            content = content
+        )
+    }
 }
