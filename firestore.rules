@@ -566,6 +566,72 @@ service cloud.firestore {
       allow update,delete: if false;
     }
 
+ // HU14 · Seguridad industrial: estado actual + eventos inmutables de trazabilidad.
+    function safetyAccess() { return roleIn(['ADMIN', 'RRHH', 'ALMACEN']); }
+    function completeEpp(d) {
+      return d.helmet == true && d.glasses == true && d.gloves == true && d.boots == true
+        && d.vest == true && (d.requiresHarness == false || d.harness == true);
+    }
+    function criticalSafety(d) {
+      return d.helmet == false || d.boots == false
+        || (d.requiresHarness == true && d.harness == false) || d.riskLevel == 'ALTO';
+    }
+    function validInitialSafetyState(d) {
+      return (completeEpp(d) && d.riskLevel == 'BAJO' && d.result == 'CONFORME'
+          && d.caseStatus == 'CERRADA' && d.resolvedAt == request.time)
+        || (criticalSafety(d) && d.result == 'CRITICA'
+          && d.caseStatus == 'ABIERTA' && d.resolvedAt == null)
+        || (!criticalSafety(d) && (!completeEpp(d) || d.riskLevel == 'MEDIO')
+          && d.result == 'OBSERVADA' && d.caseStatus == 'ABIERTA' && d.resolvedAt == null);
+    }
+    function validSafetyInspection(d, id) {
+      return id.matches('^[a-f0-9-]{36}$')
+        && d.keys().hasOnly(['ownerUid', 'inspectorName', 'workerName', 'workerCode', 'area',
+          'helmet', 'glasses', 'gloves', 'boots', 'vest', 'requiresHarness', 'harness', 'result',
+          'caseStatus', 'riskLevel', 'observation', 'correctiveAction', 'evidencePath', 'createdAt',
+          'updatedAt', 'resolvedAt'])
+        && d.ownerUid == request.auth.uid && d.inspectorName is string && d.inspectorName.size() >= 2 && d.inspectorName.size() <= 100
+        && d.workerName is string && d.workerName.size() >= 2 && d.workerName.size() <= 100
+        && d.workerCode is string && d.workerCode.size() <= 24
+        && d.area in ['ALMACÉN', 'CORTE Y SOLDADURA', 'CARGA Y DESPACHO', 'PATIO', 'OFICINA']
+        && d.helmet is bool && d.glasses is bool && d.gloves is bool && d.boots is bool && d.vest is bool
+        && d.requiresHarness is bool && d.harness is bool
+        && d.riskLevel in ['BAJO', 'MEDIO', 'ALTO'] && d.result in ['CONFORME', 'OBSERVADA', 'CRITICA']
+        && d.caseStatus in ['ABIERTA', 'EN_PROCESO', 'RESUELTA', 'CERRADA']
+        && d.observation is string && d.observation.size() <= 500
+        && d.correctiveAction is string && d.correctiveAction.size() <= 500
+        && (d.result == 'CONFORME' || d.observation.size() >= 5)
+        && (d.evidencePath == '' || d.evidencePath == 'seguridad/' + request.auth.uid + '/inspecciones/' + id + '.jpg')
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && validInitialSafetyState(d);
+    }
+    function validSafetyTransition(d, before) {
+      return d.diff(before).affectedKeys().hasOnly(['caseStatus', 'correctiveAction', 'updatedAt', 'resolvedAt'])
+        && d.updatedAt == request.time && d.correctiveAction is string && d.correctiveAction.size() >= 5
+        && d.correctiveAction.size() <= 500
+        && ((before.caseStatus == 'ABIERTA' && d.caseStatus == 'EN_PROCESO' && d.resolvedAt == before.resolvedAt)
+          || (before.caseStatus in ['ABIERTA', 'EN_PROCESO'] && d.caseStatus == 'RESUELTA'
+            && d.resolvedAt == request.time));
+    }
+    match /inspecciones_epp/{id} {
+      allow read: if safetyAccess();
+      allow create: if safetyAccess() && validSafetyInspection(request.resource.data, id);
+      allow update: if safetyAccess() && validSafetyTransition(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+    match /inspecciones_epp/{inspectionId}/eventos/{eventId} {
+      allow read: if safetyAccess();
+      allow create: if safetyAccess() && eventId.size() >= 1
+        && request.resource.data.keys().hasOnly(['type', 'actorUid', 'actorName', 'fromStatus', 'toStatus', 'note', 'createdAt'])
+        && request.resource.data.type in ['CREADA', 'ESTADO_ACTUALIZADO']
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName is string && request.resource.data.actorName.size() >= 2 && request.resource.data.actorName.size() <= 100
+        && request.resource.data.fromStatus is string && request.resource.data.toStatus in ['ABIERTA', 'EN_PROCESO', 'RESUELTA', 'CERRADA']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow update,delete: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
