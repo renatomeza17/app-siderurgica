@@ -13,8 +13,8 @@ service cloud.firestore {
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     match /usuarios/{uid} {
-      allow get: if verified() && (request.auth.uid == uid || admin());
-      allow list: if admin();
+      allow get: if verified() && (request.auth.uid == uid || roleIn(['ADMIN', 'RRHH']));
+      allow list: if roleIn(['ADMIN', 'RRHH']);
       allow create: if verified() && request.auth.uid == uid && validProfile(request.resource.data, uid)
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.rol == 'PENDIENTE' && request.resource.data.activo == true
@@ -237,11 +237,11 @@ service cloud.firestore {
       allow update,delete: if false;
     }
     match /operaciones_v2/{id} {
-      allow get: if roleIn(['ADMIN','VENTAS','ALMACEN']) && (!exists(/databases/$(database)/documents/operaciones_v2/$(id)) || resource.data.owner==request.auth.uid);
-      allow create: if roleIn(['ADMIN','VENTAS','ALMACEN']) && id.size()==36
+      allow get: if roleIn(['ADMIN','VENTAS','ALMACEN','RRHH']) && (!exists(/databases/$(database)/documents/operaciones_v2/$(id)) || resource.data.owner==request.auth.uid);
+      allow create: if roleIn(['ADMIN','VENTAS','ALMACEN','RRHH']) && id.size()==36
         && request.resource.data.keys().hasOnly(['owner','action','target','payload','createdAt'])
         && request.resource.data.owner==request.auth.uid && request.resource.data.createdAt==request.time
-        && request.resource.data.action in ['CLIENT_CREATE','QUOTE_CREATE','QUOTE_STATE','ORDER_CREATE','ORDER_STATE','SALE_CREATE','PURCHASE_CREATE','PURCHASE_STATE','BUDGET_SET','PURCHASE_RECEIVE','MOVEMENT']
+        && request.resource.data.action in ['CLIENT_CREATE','QUOTE_CREATE','QUOTE_STATE','ORDER_CREATE','ORDER_STATE','SALE_CREATE','PURCHASE_CREATE','PURCHASE_STATE','BUDGET_SET','PURCHASE_RECEIVE','MOVEMENT','DISPATCH_PREPARE','DISPATCH_START','DISPATCH_DELIVER','ATTENDANCE_IN','ATTENDANCE_OUT','INCIDENT_CREATE']
         && request.resource.data.target is string && request.resource.data.payload is string && request.resource.data.payload.size()<=20000;
       allow update,delete,list: if false;
     }
@@ -445,6 +445,124 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/ventas_v2/$(request.resource.data.saleId)).data.status=='CONFIRMADA'
         && (request.resource.data.type!='FACTURA' || get(/databases/$(database)/documents/ventas_v2/$(request.resource.data.saleId)).data.ruc.matches('^(10|15|16|17|20)[0-9]{9}$'))
         && request.resource.data.createdAt==request.time;
+      allow update,delete: if false;
+    }
+
+    // ---- HU10: despachos (sin importes; el id es el de la venta) ----
+    function dispLine(l, s) {
+      return l.keys().hasOnly(['name','quantity']) && l.name == s.name && l.quantity == s.quantity;
+    }
+    function dispLines(d, sale) {
+      let n = d.lines.size();
+      return d.lines is list && n >= 1 && n <= 3 && n == sale.lines.size()
+        && dispLine(d.lines[0], sale.lines[0])
+        && (n < 2 || dispLine(d.lines[1], sale.lines[1]))
+        && (n < 3 || dispLine(d.lines[2], sale.lines[2]));
+    }
+    function dispCreate(id, d) {
+      let sale = getAfter(/databases/$(database)/documents/ventas_v2/$(id)).data;
+      return d.keys().hasOnly(['ventaId','cliente','ruc','lines','status','comprobanteTipo','lastOperation','createdAt','updatedAt'])
+        && d.keys().hasAll(['ventaId','cliente','ruc','lines','status','comprobanteTipo','lastOperation','createdAt','updatedAt'])
+        && d.ventaId == id && d.status == 'PENDIENTE' && d.comprobanteTipo == ''
+        && d.lastOperation is string && d.lastOperation.size() == 36
+        && d.createdAt == request.time && d.updatedAt == request.time
+        && sale.status == 'CONFIRMADA' && d.cliente == sale.client && d.ruc == sale.ruc
+        && dispLines(d, sale);
+    }
+    function dispPoint(g) {
+      return g.lat is number && g.lat >= -90 && g.lat <= 90
+        && g.lng is number && g.lng >= -180 && g.lng <= 180
+        && g.accuracy is number && g.accuracy >= 0 && g.accuracy <= 100000
+        && g.capturedAt is timestamp && g.capturedAt <= request.time + duration.value(5, 'm')
+        && g.by == request.auth.uid;
+    }
+    function dispDeparture(g) {
+      return g.keys().hasOnly(['lat','lng','accuracy','capturedAt','by'])
+        && g.keys().hasAll(['lat','lng','accuracy','capturedAt','by']) && dispPoint(g);
+    }
+    function dispDelivery(g) {
+      return g.keys().hasOnly(['lat','lng','accuracy','capturedAt','by','receptor','evidencia'])
+        && g.keys().hasAll(['lat','lng','accuracy','capturedAt','by','receptor','evidencia']) && dispPoint(g)
+        && g.receptor is string && g.receptor.size() >= 2 && g.receptor.size() <= 120
+        && g.evidencia in ['FOTO','FIRMA'];
+    }
+    function dispUpdate(id, d, b) {
+      return d.updatedAt == request.time && d.lastOperation is string && d.lastOperation.size() == 36
+        && (
+          // Comprobante validado: solo VENTAS/ADMIN, mientras siga PENDIENTE y exista el ítem en comprobantes_v2.
+          (roleIn(['ADMIN','VENTAS']) && b.status == 'PENDIENTE' && d.status == 'PENDIENTE'
+            && d.diff(b).affectedKeys().hasOnly(['comprobanteTipo','lastOperation','updatedAt'])
+            && d.comprobanteTipo in ['BOLETA','FACTURA']
+            && existsAfter(/databases/$(database)/documents/comprobantes_v2/$(request.auth.uid)/items/$(id + '_' + d.comprobanteTipo)))
+          // Salida: PENDIENTE -> EN_RUTA solo con comprobante.
+          || (roleIn(['ADMIN','ALMACEN']) && b.status == 'PENDIENTE' && d.status == 'EN_RUTA'
+            && b.comprobanteTipo in ['BOLETA','FACTURA']
+            && d.diff(b).affectedKeys().hasOnly(['status','salida','lastOperation','updatedAt'])
+            && dispDeparture(d.salida))
+          // Entrega: EN_RUTA -> ENTREGADO con receptor, coordenadas y tipo de evidencia.
+          || (roleIn(['ADMIN','ALMACEN']) && b.status == 'EN_RUTA' && d.status == 'ENTREGADO'
+            && d.diff(b).affectedKeys().hasOnly(['status','entrega','lastOperation','updatedAt'])
+            && dispDelivery(d.entrega)));
+    }
+    match /despachos_v2/{id} {
+      allow read: if roleIn(['ADMIN','VENTAS','ALMACEN']);
+      allow create: if roleIn(['ADMIN','VENTAS']) && dispCreate(id, request.resource.data);
+      allow update: if dispUpdate(id, request.resource.data, resource.data);
+      allow delete: if false;
+    }
+    match /despachos_v2/{ventaId}/adjuntos/{id} {
+      allow read: if roleIn(['ADMIN','ALMACEN']);
+      allow create: if roleIn(['ADMIN','ALMACEN']) && id.matches('^[a-f0-9-]{36}$')
+        && request.resource.data.keys().hasOnly(['owner','storagePath','deliveryOperation','kind','createdAt'])
+        && request.resource.data.owner == request.auth.uid && request.resource.data.createdAt == request.time
+        && request.resource.data.kind in ['FOTO','FIRMA']
+        && request.resource.data.storagePath == 'despachos/' + ventaId + '/' + id + '.jpg'
+        && get(/databases/$(database)/documents/despachos_v2/$(ventaId)).data.status == 'ENTREGADO'
+        && get(/databases/$(database)/documents/despachos_v2/$(ventaId)).data.entrega.by == request.auth.uid
+        && get(/databases/$(database)/documents/despachos_v2/$(ventaId)).data.entrega.evidencia == request.resource.data.kind
+        && request.resource.data.deliveryOperation == get(/databases/$(database)/documents/despachos_v2/$(ventaId)).data.lastOperation;
+      allow update, delete: if false;
+    }
+
+    // ---- HU11: asistencia e incidencias del personal ----
+    function staff() { return roleIn(['ADMIN','VENTAS','ALMACEN','RRHH']); }
+    function hr() { return roleIn(['ADMIN','RRHH']); }
+    function lastOp(d) { return d.lastOperation is string && d.lastOperation.size()==36; }
+    // La hora viene del teléfono (puede sincronizarse sin internet hasta 7 días después), nunca del futuro.
+    function markTime(t) { return t is timestamp && t <= request.time + duration.value(5,'m') && t > request.time - duration.value(7,'d'); }
+    match /asistencias_v2/{id} {
+      allow get: if hr() || (staff() && id.split('_')[0]==request.auth.uid);
+      allow list: if hr() || (staff() && resource.data.uid==request.auth.uid);
+      allow create: if staff()
+        && request.resource.data.keys().hasOnly(['uid','nombre','fecha','ingreso','estado','minutosTarde','lastOperation','createdAt','updatedAt'])
+        && request.resource.data.uid==request.auth.uid
+        && request.resource.data.fecha is string && request.resource.data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && id==request.auth.uid+'_'+request.resource.data.fecha
+        && request.resource.data.nombre is string && request.resource.data.nombre.size()<=80
+        && markTime(request.resource.data.ingreso)
+        && request.resource.data.estado in ['PUNTUAL','TARDANZA']
+        && request.resource.data.minutosTarde is int && request.resource.data.minutosTarde>=0
+        && (request.resource.data.estado=='TARDANZA')==(request.resource.data.minutosTarde>0)
+        && lastOp(request.resource.data)
+        && request.resource.data.createdAt==request.time && request.resource.data.updatedAt==request.time;
+      allow update: if staff() && resource.data.uid==request.auth.uid && !('salida' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['salida','lastOperation','updatedAt'])
+        && markTime(request.resource.data.salida) && request.resource.data.salida>=resource.data.ingreso
+        && lastOp(request.resource.data) && request.resource.data.updatedAt==request.time;
+      allow delete: if false;
+    }
+    match /incidencias_v2/{id} {
+      allow read: if hr() || (staff() && resource.data.empleadoUid==request.auth.uid);
+      allow create: if hr() && id.size()==36
+        && request.resource.data.keys().hasOnly(['empleadoUid','empleadoNombre','fecha','tipo','descripcion','evidencia','registradoPor','lastOperation','createdAt'])
+        && exists(/databases/$(database)/documents/usuarios/$(request.resource.data.empleadoUid))
+        && request.resource.data.empleadoNombre is string && request.resource.data.empleadoNombre.size()<=80
+        && request.resource.data.fecha is string && request.resource.data.fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.tipo in ['TARDANZA','FALTA','PERMISO','OTRO']
+        && request.resource.data.descripcion is string && request.resource.data.descripcion.size()>=5 && request.resource.data.descripcion.size()<=500
+        && request.resource.data.evidencia is string && request.resource.data.evidencia.size()<=300
+        && request.resource.data.registradoPor==request.auth.uid
+        && request.resource.data.lastOperation==id && request.resource.data.createdAt==request.time;
       allow update,delete: if false;
     }
 
