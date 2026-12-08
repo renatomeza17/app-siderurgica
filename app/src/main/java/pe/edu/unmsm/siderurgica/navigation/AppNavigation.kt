@@ -118,6 +118,7 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
                 composable("documents") { if (profile.canManageProducts) DocumentScreen() else AccessUnavailable { navigate("home") } }
                 composable("drafts") { DraftScreen() }
                 composable("dispatch") { if (profile.canViewDispatch) DispatchScreen(profile, onSales = { navigate("sales") }) else AccessUnavailable { navigate("home") } }
+                composable("dispatch") { if (profile.canViewDispatch) DispatchScreen(profile, onSales = { navigate("sales") }) else AccessUnavailable { navigate("home") } }
                 composable("attendance") { if (profile.canMarkAttendance) AttendanceScreen(profile) else AccessUnavailable { navigate("home") } }
                 composable("legacy") {
                     if (profile.canSell) QuoteScreen({ nav.popBackStack() }, onOrders = { navigate("legacyOrders") }, onSales = { navigate("legacySales") }) else AccessUnavailable { navigate("home") }
