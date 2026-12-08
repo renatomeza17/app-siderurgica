@@ -7,8 +7,6 @@ import java.math.RoundingMode
 object BusinessRules {
     const val MAX_LINES = 3
 
-
-
     fun automaticDiscount(quantity: Long): Long = when {
         quantity >= 100 -> 10
         quantity >= 50 -> 7
@@ -19,7 +17,7 @@ object BusinessRules {
     val responseChannels = listOf("LLAMADA", "WHATSAPP", "CORREO", "PRESENCIAL", "OTRO")
     fun decision(reason: String, channel: String, quote: Boolean) {
         require(reason.trim().length in 5..240) { "Describe el sustento de la decisión (5–240 caracteres)." }
-        require(if (quote) channel in responseChannels else channel == "INTERNO") { "Selecciona el canal de respuesta del cliente." }
+        require(if (quote) channel in responseChannels else channel == INTERNAL_CHANNEL) { "Selecciona el canal de respuesta del cliente." }
     }
     fun client(name: String, ruc: String) {
         require(name.trim().length in 2..120) { "Selecciona un cliente válido." }
@@ -41,23 +39,23 @@ object BusinessRules {
         }
     }
 
-
-
-
-
     fun tax(subtotal: Long) = SalesRules.taxCents(subtotal)
     fun total(lines: List<BusinessLine>): Triple<Long, Long, Long> {
         val subtotal = lines.fold(0L) { sum, l -> Math.addExact(sum, l.netCents) }
         val tax = tax(subtotal)
         return Triple(subtotal, tax, Math.addExact(subtotal, tax))
     }
+    /** Movimiento excepcional registrado a mano (no proviene de una compra ni de una venta). */
+    fun manualMovement(type: String, reason: String) {
+        require(type in MovementType.manual && reason.trim().length in 5..240) { "Indica tipo y motivo (5–240 caracteres)." }
+    }
     fun stock(type: String, current: Long, quantity: Long, expected: Long = -1): Long {
         require(current in 0..1_000_000) { "Stock actual inválido." }
-        require(quantity in (if (type == "AJUSTE") 0L else 1L)..1_000_000L) { "Cantidad inválida." }
+        require(quantity in (if (type == MovementType.ADJUSTMENT) 0L else 1L)..1_000_000L) { "Cantidad inválida." }
         val next = when(type) {
-            "ENTRADA", "COMPRA" -> Math.addExact(current, quantity)
-            "SALIDA", "VENTA" -> Math.subtractExact(current, quantity)
-            "AJUSTE" -> { require(expected == current) { "El stock cambió. Actualiza antes de ajustar." }; quantity }
+            MovementType.IN, MovementType.PURCHASE -> Math.addExact(current, quantity)
+            MovementType.OUT, MovementType.SALE -> Math.subtractExact(current, quantity)
+            MovementType.ADJUSTMENT -> { require(expected == current) { "El stock cambió. Actualiza antes de ajustar." }; quantity }
             else -> error("Movimiento inválido.")
         }
         require(next in 0..1_000_000) { "Stock insuficiente o fuera del límite permitido." }
