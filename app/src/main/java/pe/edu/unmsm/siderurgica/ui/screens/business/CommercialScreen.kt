@@ -16,11 +16,27 @@ import pe.edu.unmsm.siderurgica.domain.model.*
 import pe.edu.unmsm.siderurgica.domain.rules.BusinessRules
 import pe.edu.unmsm.siderurgica.ui.common.*
 
-internal fun commercialStatus(kind:String,status:String):String=when {
-    kind=="quotes" -> when(status){"PENDIENTE"->"Esperando respuesta";"APROBADA"->"Aceptada por el cliente";"RECHAZADA"->"Rechazada por el cliente";"CONVERTIDA"->"Pedido creado";else->status}
-    kind=="orders" -> when(status){"PENDIENTE"->"Pendiente de validación";"APROBADO"->"Pedido validado";"RECHAZADO"->"Pedido rechazado";"FACTURADO"->"Venta registrada";else->status}
-    status=="CONFIRMADA" -> "Venta confirmada"
-    else -> status
+internal fun commercialStatus(kind:String,status:String):String=when(kind) {
+    RecordKind.QUOTES -> when(status){
+        RecordStatus.PENDING->"Esperando respuesta"
+        RecordStatus.APPROVED_F->"Aceptada por el cliente"
+        RecordStatus.REJECTED_F->"Rechazada por el cliente"
+        RecordStatus.CONVERTED->"Pedido creado"
+        else->status
+    }
+    RecordKind.ORDERS -> when(status){
+        RecordStatus.PENDING->"Pendiente de validación"
+        RecordStatus.APPROVED_M->"Pedido validado"
+        RecordStatus.REJECTED_M->"Pedido rechazado"
+        RecordStatus.INVOICED->"Venta registrada"
+        else->status
+    }
+    else -> if(status==RecordStatus.CONFIRMED) "Venta confirmada" else status
+}
+private fun statusFilters(kind:String)=listOf("Todos")+when(kind){
+    RecordKind.QUOTES->listOf(RecordStatus.PENDING,RecordStatus.APPROVED_F,RecordStatus.REJECTED_F,RecordStatus.CONVERTED)
+    RecordKind.ORDERS->listOf(RecordStatus.PENDING,RecordStatus.APPROVED_M,RecordStatus.REJECTED_M,RecordStatus.INVOICED)
+    else->listOf(RecordStatus.CONFIRMED)
 }
 private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,val accepted:Boolean)
 
@@ -62,29 +78,29 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
                 else{
                     RecordSummary(kind,record)
                     when(kind){
-                        "quotes"->{
+                        RecordKind.QUOTES->{
                             Notice("Esta es una propuesta comercial. Compartir el PDF no registra la respuesta del cliente ni acredita un pago.")
                             QuotePdfActions(record)
-                            if(record.status=="PENDIENTE"){
+                            if(record.status==RecordStatus.PENDING){
                                 Button(onClick={decision=DecisionAction(record,true,true)},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Registrar aceptación del cliente")}
                                 OutlinedButton(onClick={decision=DecisionAction(record,true,false)},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Registrar rechazo del cliente")}
                             }
-                            if(record.status=="APROBADA")ConfirmButton("Crear pedido desde esta cotización","Se conservarán los productos, descuentos e impuestos aceptados. No se registra un pago.",!state.busy){
-                                vm.submit(BusinessCommand("ORDER_CREATE",client=record.client,ruc=record.ruc,clientId=record.clientId,reference=record.id,
+                            if(record.status==RecordStatus.APPROVED_F)ConfirmButton("Crear pedido desde esta cotización","Se conservarán los productos, descuentos e impuestos aceptados. No se registra un pago.",!state.busy){
+                                vm.submit(BusinessCommand(CommandAction.ORDER_CREATE,client=record.client,ruc=record.ruc,clientId=record.clientId,reference=record.id,
                                     lines=record.lines.map{BusinessLineDraft(it.productId,it.quantity,it.unitCents,it.discountPercent)}))
                             }
-                            if(record.status=="CONVERTIDA")TextButton(onClick={navigate("orders")}){Text("Ir a pedidos")}
+                            if(record.status==RecordStatus.CONVERTED)TextButton(onClick={navigate(RecordKind.ORDERS)}){Text("Ir a pedidos")}
                         }
-                        "orders"->{
+                        RecordKind.ORDERS->{
                             Notice("La validación comprueba que el pedido puede atenderse. No confirma un cobro ni reserva existencias. El stock se descuenta al confirmar la venta.")
-                            if(record.status=="PENDIENTE"){
+                            if(record.status==RecordStatus.PENDING){
                                 Button(onClick={decision=DecisionAction(record,false,true)},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Validar pedido")}
                                 OutlinedButton(onClick={decision=DecisionAction(record,false,false)},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text("Rechazar pedido")}
                             }
-                            if(record.status=="APROBADO")ConfirmButton("Confirmar venta","Confirma la operación comercial autorizada. Se comprobará y descontará el stock de todos los productos. Esta acción no verifica pagos bancarios.",!state.busy){vm.submit(BusinessCommand("SALE_CREATE",record.id))}
-                            if(record.status=="FACTURADO")TextButton(onClick={navigate("sales")}){Text("Ver ventas y comprobantes")}
+                            if(record.status==RecordStatus.APPROVED_M)ConfirmButton("Confirmar venta","Confirma la operación comercial autorizada. Se comprobará y descontará el stock de todos los productos. Esta acción no verifica pagos bancarios.",!state.busy){vm.submit(BusinessCommand(CommandAction.SALE_CREATE,record.id))}
+                            if(record.status==RecordStatus.INVOICED)TextButton(onClick={navigate(RecordKind.SALES)}){Text("Ver ventas y comprobantes")}
                         }
-                        "sales"->{
+                        RecordKind.SALES->{
                             ReceiptActions(record)
                             Notice("Después de subir el comprobante, el despacho de esta venta queda habilitado para su salida.")
                             TextButton(onClick={navigate("dispatch")}){Text("Ver despachos")}
@@ -102,8 +118,7 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
             if(kind!="sales")Button(onClick={page="form";vm.clearMessage()},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text(if(kind=="quotes")"Nueva cotización" else "Nuevo pedido directo")}
             OutlinedButton(onClick={vm.refresh(kind)},enabled=!state.busy){Text("Actualizar listado")}
             OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Buscar cliente, producto o código")},singleLine=true)
-            val statuses=when(kind){"quotes"->listOf("Todos","PENDIENTE","APROBADA","RECHAZADA","CONVERTIDA");"orders"->listOf("Todos","PENDIENTE","APROBADO","RECHAZADO","FACTURADO");else->listOf("Todos","CONFIRMADA")}
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){statuses.forEach{f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else commercialStatus(kind,f))})}}
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){statusFilters(kind).forEach{f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else commercialStatus(kind,f))})}}
             val records=state.records.filter{r->(filter=="Todos"||r.status==filter)&&(r.client.contains(search,true)||r.id.contains(search,true)||r.lines.any{it.name.contains(search,true)})}
             Text("${records.size} registros")
             if(records.isEmpty()&&!state.busy)EmptyCard("Sin resultados","Crea un registro o cambia la búsqueda. Si enviaste una operación, espera su confirmación en Borradores y actualiza.")
@@ -120,8 +135,13 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
         }
     }
     decision?.let{action->DecisionDialog(action,state.busy,onDismiss={decision=null},onConfirm={reason,channel->
-        vm.submit(BusinessCommand(if(action.quote)"QUOTE_STATE" else "ORDER_STATE",action.record.id,
-            state=if(action.quote){if(action.accepted)"APROBADA" else "RECHAZADA"}else{if(action.accepted)"APROBADO" else "RECHAZADO"},
+        vm.submit(BusinessCommand(if(action.quote)CommandAction.QUOTE_STATE else CommandAction.ORDER_STATE,action.record.id,
+            state=when{
+                action.quote&&action.accepted->RecordStatus.APPROVED_F
+                action.quote->RecordStatus.REJECTED_F
+                action.accepted->RecordStatus.APPROVED_M
+                else->RecordStatus.REJECTED_M
+            },
             reason=reason,responseChannel=channel));decision=null
     })}
 }
@@ -149,7 +169,7 @@ private fun date(time:Long)=if(time<=0)"Sin fecha disponible" else java.text.Dat
 
 @Composable private fun DecisionDialog(action:DecisionAction,busy:Boolean,onDismiss:()->Unit,onConfirm:(String,String)->Unit){
     var reason by rememberSaveable(action.record.id,action.accepted){mutableStateOf("")}
-    var channel by rememberSaveable(action.record.id,action.accepted){mutableStateOf(if(action.quote)"" else "INTERNO")}
+    var channel by rememberSaveable(action.record.id,action.accepted){mutableStateOf(if(action.quote)"" else INTERNAL_CHANNEL)}
     var error by remember{mutableStateOf("")}
     val title=if(action.quote){if(action.accepted)"Registrar aceptación del cliente" else "Registrar rechazo del cliente"}else{if(action.accepted)"Validar pedido" else "Rechazar pedido"}
     AlertDialog(onDismissRequest=onDismiss,title={Text(title)},text={
@@ -182,7 +202,7 @@ private fun date(time:Long)=if(time<=0)"Sin fecha disponible" else java.text.Dat
         TextButton(onClick={api=!api}){Text("Consultar razón social por RUC")}
         if(api){OutlinedButton(onClick={vm.lookupClient(ruc)},enabled=!state.busy){Text("Consultar RUC")}}
         OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("Nombre o razón social")})
-        Button(onClick={vm.submit(BusinessCommand("CLIENT_CREATE",client=name.trim(),ruc=ruc.trim()))},enabled=!state.busy){Text("Guardar cliente")}
+        Button(onClick={vm.submit(BusinessCommand(CommandAction.CLIENT_CREATE,client=name.trim(),ruc=ruc.trim()))},enabled=!state.busy){Text("Guardar cliente")}
         Text("Después de su confirmación en Borradores, actualiza clientes en el formulario para seleccionarlo.")
     }
 }

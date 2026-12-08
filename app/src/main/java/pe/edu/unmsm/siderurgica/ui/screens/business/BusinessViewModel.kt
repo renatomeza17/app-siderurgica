@@ -24,12 +24,12 @@ class BusinessViewModel(private val repo:BusinessRepository,private val commerce
     val state=mutable.asStateFlow()
     fun refresh(kind:String)=action {
         val role=repo.currentRole()
-        val budget=if(kind=="purchases") repo.purchaseBudget(mutable.value.period) else mutable.value.budget
+        val budget=if(kind==RecordKind.PURCHASES) repo.purchaseBudget(mutable.value.period) else mutable.value.budget
         val products=commerce.products()
-        val clients=if(kind in listOf("quotes","orders","sales")) repo.clients() else emptyList()
-        val providers=if(kind=="purchases") suppliers.list() else emptyList()
-        val records=if(kind=="movements") emptyList() else repo.records(kind)
-        val movements=if(kind=="movements") repo.movements() else emptyList()
+        val clients=if(kind in RecordKind.commercial) repo.clients() else emptyList()
+        val providers=if(kind==RecordKind.PURCHASES) suppliers.list() else emptyList()
+        val records=if(kind==RecordKind.MOVEMENTS) emptyList() else repo.records(kind)
+        val movements=if(kind==RecordKind.MOVEMENTS) repo.movements() else emptyList()
         mutable.value=mutable.value.copy(products=products,clients=clients,suppliers=providers,records=records,movements=movements,role=role,budget=budget)
     }
     fun changePeriod(period:String)=action { PurchaseRules.period(period); val b=repo.purchaseBudget(period); mutable.value=mutable.value.copy(period=period,budget=b) }
@@ -37,47 +37,55 @@ class BusinessViewModel(private val repo:BusinessRepository,private val commerce
     fun lookupClient(ruc:String)=action {
         mutable.value=mutable.value.copy(lookupName=lookup.lookup(ruc).name,message="Datos consultados. Revisa la razón social antes de registrar el cliente.")
     }
+
+
     fun submit(c:BusinessCommand,send:Boolean=true,receiptPhoto:String="")=action {
+        validate(c)
+        val label=CommandAction.labels[c.action] ?: "Operación"
+        if(c.action==CommandAction.PURCHASE_RECEIVE && send) queue.purchaseReceipt(c,receiptPhoto)
+        else queue.save("BUSINESS",label+" · "+c.client.ifBlank { c.target.take(12) },c,send)
+        mutable.value=mutable.value.copy(saved=mutable.value.saved+1,message=queuedMessage(c.action,send))
+    }
+
+    /** Validación local previa al encolado; el servidor vuelve a validar dentro de la transacción. */
+    private fun validate(c:BusinessCommand) {
+        val s=mutable.value
         when(c.action) {
-            "CLIENT_CREATE" -> BusinessRules.client(c.client,c.ruc)
-            "QUOTE_CREATE","ORDER_CREATE" -> {
+            CommandAction.CLIENT_CREATE -> BusinessRules.client(c.client,c.ruc)
+            CommandAction.QUOTE_CREATE, CommandAction.ORDER_CREATE -> {
                 BusinessRules.client(c.client,c.ruc)
                 require(c.clientId.isNotBlank()) { "Selecciona un cliente registrado." }
-                if(c.reference.isBlank()) BusinessRules.lines(c.lines,mutable.value.products)
+                if(c.reference.isBlank()) BusinessRules.lines(c.lines,s.products)
             }
-
-
-
-
-            "PURCHASE_CREATE" -> {
+            CommandAction.PURCHASE_CREATE -> {
                 require(c.supplierRuc.isNotBlank()) { "Selecciona un proveedor." }
-                BusinessRules.lines(c.lines,mutable.value.products,true)
+                BusinessRules.lines(c.lines,s.products,true)
                 PurchaseRules.metadata(c.budgetPeriod,c.deliveryDate,c.supplierQuote)
             }
-            "BUDGET_SET" -> { PurchaseRules.period(c.target); PurchaseRules.available(c.budgetCents,mutable.value.budget.reservedCents,mutable.value.budget.spentCents) }
-            "PURCHASE_STATE" -> PurchaseRules.reason(c.reason)
-            "PURCHASE_RECEIVE" -> PurchaseRules.receipt(c.receiptDocument,c.receiptNotes)
-            "QUOTE_STATE", "ORDER_STATE" -> BusinessRules.decision(c.reason, c.responseChannel, c.action == "QUOTE_STATE")
-            "MOVEMENT" -> {
-                require(c.reason.trim().length in 5..240) { "Indica un motivo de al menos cinco caracteres." }
-                val p=mutable.value.products.first { it.id==c.target }
+            CommandAction.BUDGET_SET -> {
+                PurchaseRules.period(c.target)
+                PurchaseRules.available(c.budgetCents,s.budget.reservedCents,s.budget.spentCents)
+            }
+            CommandAction.PURCHASE_STATE -> PurchaseRules.reason(c.reason)
+            CommandAction.PURCHASE_RECEIVE -> PurchaseRules.receipt(c.receiptDocument,c.receiptNotes)
+            CommandAction.QUOTE_STATE, CommandAction.ORDER_STATE ->
+                BusinessRules.decision(c.reason,c.responseChannel,c.action==CommandAction.QUOTE_STATE)
+            CommandAction.MOVEMENT -> {
+                BusinessRules.manualMovement(c.type,c.reason)
+                val p=s.products.first { it.id==c.target }
                 BusinessRules.stock(c.type,p.stock,c.quantity,c.expectedStock)
             }
         }
-        val label=mapOf("CLIENT_CREATE" to "Registrar cliente","QUOTE_CREATE" to "Crear cotización","QUOTE_STATE" to "Registrar respuesta del cliente",
-            "ORDER_CREATE" to "Crear pedido","ORDER_STATE" to "Validar pedido","SALE_CREATE" to "Confirmar venta",
-            "BUDGET_SET" to "Configurar presupuesto", "PURCHASE_STATE" to "Autorizar/cancelar compra", "PURCHASE_CREATE" to "Crear orden de compra","PURCHASE_RECEIVE" to "Recibir compra","MOVEMENT" to "Movimiento de stock")[c.action] ?: "Operación"
-        if(c.action=="PURCHASE_RECEIVE" && send) queue.purchaseReceipt(c,receiptPhoto)
+    }
 
-       //
-        else queue.save("BUSINESS",label+" · "+c.client.ifBlank
-        { c.target.take(12) },c,send)
-
-
-
-
-
-        mutable.value=mutable.value.copy(saved=mutable.value.saved+1,message=if(c.action.startsWith("PURCHASE") || c.action=="BUDGET_SET") { if(send) "Cambios guardados para enviar. Actualiza en unos momentos para consultar el resultado." else "Borrador guardado. Puedes enviarlo desde Pendientes." } else if(send) "Operación en cola. Su estado definitivo se confirma en Borradores y sincronización; actualiza después el listado." else "Borrador guardado en SQLite, sin enviar.")
+    private fun queuedMessage(action:String,send:Boolean):String {
+        val purchaseFlow=action.startsWith("PURCHASE") || action==CommandAction.BUDGET_SET
+        return when {
+            purchaseFlow && send -> "Cambios guardados para enviar. Actualiza en unos momentos para consultar el resultado."
+            purchaseFlow -> "Borrador guardado. Puedes enviarlo desde Pendientes."
+            send -> "Operación en cola. Su estado definitivo se confirma en Borradores y sincronización; actualiza después el listado."
+            else -> "Borrador guardado en SQLite, sin enviar."
+        }
     }
     private fun action(block:suspend ()->Unit) {
         if(mutable.value.busy)return

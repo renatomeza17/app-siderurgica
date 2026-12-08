@@ -17,15 +17,17 @@ import pe.edu.unmsm.siderurgica.ui.common.*
 private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace(',','.')).movePointRight(2).longValueExact() }.getOrDefault(0)
 
 @Composable fun BusinessScreen(kind:String,navigate:(String)->Unit,vm:BusinessViewModel=koinViewModel()) {
-    if (kind in listOf("quotes", "orders", "sales")) CommercialScreen(kind, navigate, vm)
-    else if(kind=="purchases") PurchaseScreen(navigate,vm)
-    else OperationsScreen(navigate, vm)
+    when (kind) {
+        in RecordKind.commercial -> CommercialScreen(kind, navigate, vm)
+        RecordKind.PURCHASES -> PurchaseScreen(navigate, vm)
+        else -> OperationsScreen(navigate, vm)
+    }
 }
 @Composable private fun OperationsScreen(navigate:(String)->Unit,vm:BusinessViewModel) {
     val s by vm.state.collectAsStateWithLifecycle()
     var form by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(Unit) { vm.refresh("movements") }
+    LaunchedEffect(Unit) { vm.refresh(RecordKind.MOVEMENTS) }
     LaunchedEffect(s.saved) { form=false }
     Page("Movimientos de inventario","Compras recibidas y ventas confirmadas generan movimientos automáticamente. Las entradas manuales son excepcionales.") {
         Notice(s.message)
@@ -34,8 +36,8 @@ private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace
             OutlinedButton(onClick={form=false}) { Text("Volver a movimientos") }
             MovementForm(s,vm)
         } else {
-            OutlinedButton(onClick={vm.refresh("movements")},enabled=!s.busy) { Text("Actualizar movimientos") }
-            TextButton(onClick={navigate("purchases")}) { Text("Reponer mediante orden de compra") }
+            OutlinedButton(onClick={vm.refresh(RecordKind.MOVEMENTS)},enabled=!s.busy) { Text("Actualizar movimientos") }
+            TextButton(onClick={navigate(RecordKind.PURCHASES)}) { Text("Reponer mediante orden de compra") }
             Button(onClick={form=true},enabled=!s.busy) { Text("Registrar movimiento excepcional") }
             OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Buscar producto, motivo o documento de origen")})
             val moves=s.movements.filter{it.productName.contains(search,true)||it.reason.contains(search,true)||it.id.contains(search,true)||it.source.contains(search,true)}
@@ -45,14 +47,14 @@ private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace
                 StatusBadge(m.type)
                 Text("Antes: ${m.beforeStock} · Después: ${m.afterStock} · Cantidad: ${m.quantity}")
                 Text(m.reason)
-                if(m.source.isNotBlank()) Text("Origen: ${if(m.type=="COMPRA") "Orden de compra" else "Pedido/venta"} ${m.source}")
+                if(m.source.isNotBlank()) Text("Origen: ${if(m.type==MovementType.PURCHASE) "Orden de compra" else "Pedido/venta"} ${m.source}")
                 Text("Operador: ${m.actor} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(m.createdAt))}")
             } } }
         }
     }
 }
 @Composable internal fun RecordForm(kind:String,s:BusinessState,vm:BusinessViewModel,onCreateClient:(()->Unit)?=null){
-    val purchase=kind=="purchases"
+    val purchase=kind==RecordKind.PURCHASES
     var clientId by rememberSaveable(kind){mutableStateOf("")}
     var supplier by rememberSaveable(kind){mutableStateOf("")}
     var name by rememberSaveable(kind){mutableStateOf("")}
@@ -86,7 +88,7 @@ private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace
             OutlinedTextField(ruc,{ruc=it},Modifier.fillMaxWidth(),label={Text("RUC opcional")})
             OutlinedButton(onClick={vm.lookupClient(ruc.trim())},enabled=!s.busy){Text("Consultar RUC")}
             OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("Nombre o razón social")})
-            Button(onClick={vm.submit(BusinessCommand("CLIENT_CREATE",client=name.trim(),ruc=ruc.trim()))},enabled=!s.busy){Text("Guardar cliente y sincronizar")}
+            Button(onClick={vm.submit(BusinessCommand(CommandAction.CLIENT_CREATE,client=name.trim(),ruc=ruc.trim()))},enabled=!s.busy){Text("Guardar cliente y sincronizar")}
             Text("Actualiza la lista cuando el cliente figure ENVIADO en Borradores.")
         }
     }
@@ -121,7 +123,14 @@ private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace
         OutlinedTextField(delivery,{delivery=it},Modifier.fillMaxWidth(),label={Text("Entrega estimada AAAA-MM-DD")})
         Text("La compra se enviará para aprobación.")
     }
-    fun command():BusinessCommand{val c=s.clients.firstOrNull{it.id==clientId};return BusinessCommand(if(purchase)"PURCHASE_CREATE" else if(kind=="orders")"ORDER_CREATE" else "QUOTE_CREATE",client=c?.name.orEmpty(),ruc=c?.ruc.orEmpty(),clientId=clientId,lines=lines.toList(),supplierRuc=supplier,budgetPeriod=if(purchase)s.period else "",deliveryDate=if(purchase)delivery else "",supplierQuote=if(purchase)supplierQuote.trim() else "")}
+    fun command():BusinessCommand{
+        val c=s.clients.firstOrNull{it.id==clientId}
+        val action=when{
+            purchase->CommandAction.PURCHASE_CREATE
+            kind==RecordKind.ORDERS->CommandAction.ORDER_CREATE
+            else->CommandAction.QUOTE_CREATE
+        }
+        return BusinessCommand(action,client=c?.name.orEmpty(),ruc=c?.ruc.orEmpty(),clientId=clientId,lines=lines.toList(),supplierRuc=supplier,budgetPeriod=if(purchase)s.period else "",deliveryDate=if(purchase)delivery else "",supplierQuote=if(purchase)supplierQuote.trim() else "")}
     Button(onClick={vm.submit(command())},enabled=!s.busy&&lines.isNotEmpty()){Text(if(purchase)"Solicitar aprobación" else "Guardar y sincronizar")}
     OutlinedButton(onClick={vm.submit(command(),false)},enabled=!s.busy&&lines.isNotEmpty()){Text("Guardar solo borrador")}
 }
@@ -131,11 +140,11 @@ private fun cents(value:String)=runCatching { java.math.BigDecimal(value.replace
 
     SearchableSelector("Producto",selected,s.products.map{SelectorOption(it.id,it.name,"${it.category} · stock ${it.stock}")},
         onSelect={selected=it},enabled=!s.busy,emptyText="No hay productos cargados. Actualiza el inventario.")
-    Row(Modifier.horizontalScroll(rememberScrollState())){listOf("ENTRADA","SALIDA","AJUSTE").forEach{t->FilterChip(type==t,{type=t},label={Text(t)})}}
-    OutlinedTextField(qty,{qty=it},Modifier.fillMaxWidth(),label={Text(if(type=="AJUSTE")"Stock final contado" else "Cantidad")})
+    Row(Modifier.horizontalScroll(rememberScrollState())){MovementType.manual.forEach{t->FilterChip(type==t,{type=t},label={Text(t)})}}
+    OutlinedTextField(qty,{qty=it},Modifier.fillMaxWidth(),label={Text(if(type==MovementType.ADJUSTMENT)"Stock final contado" else "Cantidad")})
     OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Motivo / referencia de sustento")})
     Notice("Un ajuste usa el stock que estás viendo como referencia. Si cambió antes de sincronizar, se rechazará para evitar sobrescribir movimientos posteriores.")
-    fun command()=BusinessCommand("MOVEMENT",selected,type=type,quantity=qty.toLongOrNull()?:-1,expectedStock=s.products.firstOrNull{it.id==selected}?.stock?:-1,reason=reason)
+    fun command()=BusinessCommand(CommandAction.MOVEMENT,selected,type=type,quantity=qty.toLongOrNull()?:-1,expectedStock=s.products.firstOrNull{it.id==selected}?.stock?:-1,reason=reason)
     Button(onClick={vm.submit(command())},enabled=!s.busy&&selected.isNotBlank()){Text("Confirmar y sincronizar movimiento")}
     OutlinedButton(onClick={vm.submit(command(),false)},enabled=!s.busy&&selected.isNotBlank()){Text("Guardar borrador")}
 }

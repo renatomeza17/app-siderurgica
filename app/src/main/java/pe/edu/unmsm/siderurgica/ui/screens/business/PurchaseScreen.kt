@@ -19,7 +19,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
     var selected by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("Todos") }
-    LaunchedEffect(Unit) { vm.refresh("purchases") }
+    LaunchedEffect(Unit) { vm.refresh(RecordKind.PURCHASES) }
     LaunchedEffect(s.saved) { if(s.saved>0) { page="list"; selected="" } }
     BackHandler(page!="list") { page="list" }
     val r=s.records.firstOrNull{it.id==selected}
@@ -29,7 +29,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
         if(s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if(page!="list") OutlinedButton(onClick={page="list"}){Text("Volver a órdenes")}
         when(page) {
-            "new" -> RecordForm("purchases",s,vm)
+            "new" -> RecordForm(RecordKind.PURCHASES,s,vm)
             "budget" -> PurchaseBudgetForm(s,vm)
             "detail","receive" -> if(r!=null) {
                 Text("Orden ${purchaseCode(r.id)}",style=MaterialTheme.typography.titleMedium)
@@ -45,7 +45,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
                     Text("Total: ${money(r.totalCents)}",style=MaterialTheme.typography.titleLarge)
                 }
                 if(r.decisionBy.isNotBlank()) PurchaseCard("Última decisión") { Text(r.decisionReason);Text(purchaseDate(r.decisionAt)) }
-                if(r.status=="RECIBIDA") PurchaseCard("Entrega recibida") {
+                if(r.status==RecordStatus.RECEIVED) PurchaseCard("Entrega recibida") {
                     Text("Documento: ${r.receiptDocument.ifBlank{"No registrado"}}")
                     if(r.receiptNotes.isNotBlank())Text(r.receiptNotes)
                     Text(purchaseDate(r.receivedAt))
@@ -53,9 +53,9 @@ import pe.edu.unmsm.siderurgica.ui.common.*
                 }
                 if(page=="receive") PurchaseReceptionForm(r,s,vm)
                 else {
-                    if(r.budgetPeriod.isBlank() && r.status=="PENDIENTE") Notice("Orden histórica sin período: puedes cancelarla y crear una nueva. No se recibe sin autorización.")
-                    if(s.role=="ADMIN" && r.status in listOf("PENDIENTE","APROBADA")) PurchaseDecisionForm(r,s,vm)
-                    if(r.status=="APROBADA") {
+                    if(r.budgetPeriod.isBlank() && r.status==RecordStatus.PENDING) Notice("Orden histórica sin período: puedes cancelarla y crear una nueva. No se recibe sin autorización.")
+                    if(s.role==UserRole.ADMIN && r.status in listOf(RecordStatus.PENDING,RecordStatus.APPROVED_F)) PurchaseDecisionForm(r,s,vm)
+                    if(r.status==RecordStatus.APPROVED_F) {
                         var showPdf by rememberSaveable(r.id){mutableStateOf(false)}
                         OutlinedButton(onClick={showPdf=!showPdf}){Text("Documento para enviar al proveedor")}
                         if(showPdf) PurchasePdfActions(r)
@@ -66,7 +66,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
             else -> {
                 Button(onClick={page="new"},enabled=!s.busy,modifier=Modifier.fillMaxWidth()){Text("Nueva orden de compra")}
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick={vm.refresh("purchases")},enabled=!s.busy){Text("Actualizar")}
+                    OutlinedButton(onClick={vm.refresh(RecordKind.PURCHASES)},enabled=!s.busy){Text("Actualizar")}
                     var options by remember{mutableStateOf(false)}
                     Box { OutlinedButton(onClick={options=true}){Text("Más opciones")}
                         DropdownMenu(options,{options=false}){
@@ -75,14 +75,14 @@ import pe.edu.unmsm.siderurgica.ui.common.*
                         }
                     }
                 }
-                if(s.role=="ADMIN") PurchaseCard("Presupuesto ${s.period}") {
+                if(s.role==UserRole.ADMIN) PurchaseCard("Presupuesto ${s.period}") {
                     Text("Disponible ${money(s.budget.availableCents)}",style=MaterialTheme.typography.titleMedium)
                     Text("Reservado ${money(s.budget.reservedCents)}")
                     TextButton(onClick={page="budget"}){Text("Administrar presupuesto")}
                 }
                 OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Buscar proveedor, producto o código")})
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    listOf("Todos","PENDIENTE","APROBADA","RECIBIDA","RECHAZADA","CANCELADA").forEach { f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else purchaseStatus(f))}) }
+                    listOf("Todos",RecordStatus.PENDING,RecordStatus.APPROVED_F,RecordStatus.RECEIVED,RecordStatus.REJECTED_F,RecordStatus.CANCELLED).forEach { f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else purchaseStatus(f))}) }
                 }
                 val records=s.records.filter{(filter=="Todos"||it.status==filter)&&(it.client.contains(search,true)||it.id.contains(search,true)||it.lines.any{l->l.name.contains(search,true)})}
                 if(records.isEmpty()&&!s.busy) EmptyCard("Sin órdenes","Registra una orden o actualiza después de sincronizar.")
@@ -97,7 +97,14 @@ import pe.edu.unmsm.siderurgica.ui.common.*
         }
     }
 }
-internal fun purchaseStatus(s:String)=when(s){"PENDIENTE"->"Por aprobar";"APROBADA"->"Por recibir";"RECIBIDA"->"Recibida";"RECHAZADA"->"Rechazada";"CANCELADA"->"Cancelada";else->s}
+internal fun purchaseStatus(s:String)=when(s){
+    RecordStatus.PENDING->"Por aprobar"
+    RecordStatus.APPROVED_F->"Por recibir"
+    RecordStatus.RECEIVED->"Recibida"
+    RecordStatus.REJECTED_F->"Rechazada"
+    RecordStatus.CANCELLED->"Cancelada"
+    else->s
+}
 private fun purchaseDate(value:Long)=if(value>0)java.text.DateFormat.getDateTimeInstance().format(java.util.Date(value))else "Sin fecha"
 @Composable private fun PurchaseBudgetForm(s:BusinessState,vm:BusinessViewModel) {
     var period by rememberSaveable(s.period){mutableStateOf(s.period)}
@@ -107,16 +114,17 @@ private fun purchaseDate(value:Long)=if(value>0)java.text.DateFormat.getDateTime
     Text("Consultado: ${s.period}\nTotal ${money(s.budget.totalCents)}\nReservado ${money(s.budget.reservedCents)}\nRecibido ${money(s.budget.spentCents)}\nDisponible ${money(s.budget.availableCents)}")
     Text("Límite de compras autorizado; no representa saldo bancario ni registro de pagos. No se reduce por debajo de lo reservado y recibido.")
     OutlinedTextField(amount,{amount=it},Modifier.fillMaxWidth(),label={Text("Total autorizado del período S/ (incluye IGV)")})
-    Button(onClick={val n=runCatching{java.math.BigDecimal(amount.replace(',','.')).movePointRight(2).longValueExact()}.getOrDefault(-1);vm.submit(BusinessCommand("BUDGET_SET",target=s.period,budgetCents=n))},enabled=!s.busy&&period==s.period){Text("Guardar presupuesto y sincronizar")}
+    Button(onClick={val n=runCatching{java.math.BigDecimal(amount.replace(',','.')).movePointRight(2).longValueExact()}.getOrDefault(-1);vm.submit(BusinessCommand(CommandAction.BUDGET_SET,target=s.period,budgetCents=n))},enabled=!s.busy&&period==s.period){Text("Guardar presupuesto y sincronizar")}
 }
 @Composable private fun PurchaseDecisionForm(r:BusinessRecord,s:BusinessState,vm:BusinessViewModel) {
     var reason by rememberSaveable(r.id){mutableStateOf("")}
     OutlinedTextField(reason,{reason=it},Modifier.fillMaxWidth(),label={Text("Motivo de la decisión")})
-    if(r.status=="PENDIENTE" && r.budgetPeriod.isNotBlank()) {
-        ConfirmButton("Aprobar compra","Se reservará ${money(r.totalCents)} del presupuesto. La mercadería se registrará cuando llegue.",!s.busy){vm.submit(BusinessCommand("PURCHASE_STATE",r.id,state="APROBADA",reason=reason))}
-        ConfirmButton("Rechazar orden","No modifica inventario ni reserva presupuesto.",!s.busy){vm.submit(BusinessCommand("PURCHASE_STATE",r.id,state="RECHAZADA",reason=reason))}
+    fun decide(state:String)=vm.submit(BusinessCommand(CommandAction.PURCHASE_STATE,r.id,state=state,reason=reason))
+    if(r.status==RecordStatus.PENDING && r.budgetPeriod.isNotBlank()) {
+        ConfirmButton("Aprobar compra","Se reservará ${money(r.totalCents)} del presupuesto. La mercadería se registrará cuando llegue.",!s.busy){decide(RecordStatus.APPROVED_F)}
+        ConfirmButton("Rechazar orden","No modifica inventario ni reserva presupuesto.",!s.busy){decide(RecordStatus.REJECTED_F)}
     }
-    ConfirmButton("Cancelar orden","Si estaba autorizada, libera su reserva una sola vez. No borra el historial.",!s.busy){vm.submit(BusinessCommand("PURCHASE_STATE",r.id,state="CANCELADA",reason=reason))}
+    ConfirmButton("Cancelar orden","Si estaba autorizada, libera su reserva una sola vez. No borra el historial.",!s.busy){decide(RecordStatus.CANCELLED)}
 }
 @Composable private fun PurchaseReceptionForm(r:BusinessRecord,s:BusinessState,vm:BusinessViewModel) {
     var document by rememberSaveable(r.id){mutableStateOf("")}
@@ -129,7 +137,7 @@ private fun purchaseDate(value:Long)=if(value>0)java.text.DateFormat.getDateTime
     OutlinedTextField(document,{document=it},Modifier.fillMaxWidth(),label={Text("Número de factura o guía del proveedor")})
     OutlinedTextField(notes,{notes=it},Modifier.fillMaxWidth(),label={Text("Observaciones / referencia documental (opcional)")})
     PurchasePhotoCapture(photo,onPhoto={path,number->photo=path;if(document.isBlank()&&number.isNotBlank())document=number},onBusy={scanning=it})
-    ConfirmButton("Confirmar recepción completa","Se sumarán las cantidades verificadas al inventario cuando se confirme el envío. La fotografía, si la incluyes, se enviará por separado.",!s.busy&&!scanning&&checked.size==r.lines.size){vm.submit(BusinessCommand("PURCHASE_RECEIVE",r.id,receiptDocument=document.trim(),receiptNotes=notes.trim()),receiptPhoto=photo)}
+    ConfirmButton("Confirmar recepción completa","Se sumarán las cantidades verificadas al inventario cuando se confirme el envío. La fotografía, si la incluyes, se enviará por separado.",!s.busy&&!scanning&&checked.size==r.lines.size){vm.submit(BusinessCommand(CommandAction.PURCHASE_RECEIVE,r.id,receiptDocument=document.trim(),receiptNotes=notes.trim()),receiptPhoto=photo)}
 }
 
 internal fun purchaseCode(id:String)="OC-"+id.take(8).uppercase()
