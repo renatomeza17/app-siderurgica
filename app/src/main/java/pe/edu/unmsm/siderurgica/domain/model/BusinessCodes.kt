@@ -33,6 +33,9 @@ object CommandAction {
     const val DISPATCH_PREPARE = "DISPATCH_PREPARE"
     const val DISPATCH_START = "DISPATCH_START"
     const val DISPATCH_DELIVER = "DISPATCH_DELIVER"
+    const val ATTENDANCE_IN = "ATTENDANCE_IN"
+    const val ATTENDANCE_OUT = "ATTENDANCE_OUT"
+    const val INCIDENT_CREATE = "INCIDENT_CREATE"
 
     val labels = mapOf(
         CLIENT_CREATE to "Registrar cliente",
@@ -49,6 +52,9 @@ object CommandAction {
         DISPATCH_PREPARE to "Preparar despacho",
         DISPATCH_START to "Salida de despacho",
         DISPATCH_DELIVER to "Entrega de despacho",
+        ATTENDANCE_IN to "Marcar ingreso",
+        ATTENDANCE_OUT to "Marcar salida",
+        INCIDENT_CREATE to "Registrar incidencia",
     )
 }
 

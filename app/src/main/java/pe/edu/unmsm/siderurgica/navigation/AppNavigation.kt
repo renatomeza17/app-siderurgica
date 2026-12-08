@@ -14,6 +14,7 @@ import pe.edu.unmsm.siderurgica.ui.screens.suppliers.SupplierScreen
 import pe.edu.unmsm.siderurgica.ui.screens.documents.DocumentScreen
 import pe.edu.unmsm.siderurgica.ui.screens.drafts.DraftScreen
 import pe.edu.unmsm.siderurgica.ui.screens.dispatch.DispatchScreen
+import pe.edu.unmsm.siderurgica.ui.screens.attendance.AttendanceScreen
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -74,7 +75,7 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
         add(Tab("more", "Más", Icons.Default.Menu))
     }
     val pending = mapOf("purchases" to "Compras", "movements" to "Movimientos de stock")
-    val titles = mapOf("home" to "Siderúrgica Perú","dashboard" to "Dashboard gerencial", "quotes" to "Gestión comercial", "products" to "Inventario", "more" to "Más opciones", "orders" to "Pedidos", "sales" to "Ventas", "suppliers" to "Proveedores", "documents" to "Documentos y códigos", "drafts" to "Borradores y sincronización", "dispatch" to "Despachos") + pending
+    val titles = mapOf("home" to "Siderúrgica Perú","dashboard" to "Dashboard gerencial", "quotes" to "Gestión comercial", "products" to "Inventario", "more" to "Más opciones", "orders" to "Pedidos", "sales" to "Ventas", "suppliers" to "Proveedores", "documents" to "Documentos y códigos", "drafts" to "Borradores y sincronización", "dispatch" to "Despachos", "attendance" to "Asistencia") + pending
     fun navigate(destination: String) {
         if (tabs.any { it.route == destination }) nav.navigate(destination) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -84,10 +85,10 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
     }
     Scaffold(
         topBar = { TopAppBar(title = { Text(titles[route] ?: "Siderúrgica Perú") },
-            navigationIcon = { if (route in pending || route in listOf("orders", "sales", "suppliers", "documents", "drafts", "dispatch")) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Volver") } },
+            navigationIcon = { if (route in pending || route in listOf("orders", "sales", "suppliers", "documents", "drafts", "dispatch", "attendance")) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Volver") } },
             actions = { IconButton(onClick = { navigate("more") }) { Icon(Icons.Default.AccountCircle, "Mi cuenta") } }) },
         bottomBar = { NavigationBar {
-            tabs.forEach { tab -> NavigationBarItem(selected = route == tab.route || (tab.route == "quotes" && route in listOf("orders", "sales")) || (tab.route == "more" && (route in pending || route in listOf("suppliers", "documents", "drafts", "dispatch"))),
+            tabs.forEach { tab -> NavigationBarItem(selected = route == tab.route || (tab.route == "quotes" && route in listOf("orders", "sales")) || (tab.route == "more" && (route in pending || route in listOf("suppliers", "documents", "drafts", "dispatch", "attendance"))),
                 onClick = { navigate(tab.route) }, icon = { Icon(tab.icon, tab.title) }, label = { Text(tab.title) }) }
         } },
         // HU13 · Globo del asistente IA, abajo a la derecha sobre "Más".
@@ -117,6 +118,7 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
                 composable("documents") { if (profile.canManageProducts) DocumentScreen() else AccessUnavailable { navigate("home") } }
                 composable("drafts") { DraftScreen() }
                 composable("dispatch") { if (profile.canViewDispatch) DispatchScreen(profile, onSales = { navigate("sales") }) else AccessUnavailable { navigate("home") } }
+                composable("attendance") { if (profile.canMarkAttendance) AttendanceScreen(profile) else AccessUnavailable { navigate("home") } }
                 composable("legacy") {
                     if (profile.canSell) QuoteScreen({ nav.popBackStack() }, onOrders = { navigate("legacyOrders") }, onSales = { navigate("legacySales") }) else AccessUnavailable { navigate("home") }
                 }

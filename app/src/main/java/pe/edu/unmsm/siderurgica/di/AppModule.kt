@@ -46,6 +46,8 @@ val appModule = module {
     viewModel { DocumentViewModel(androidContext(), get()) }
     viewModel { DraftViewModel(get()) }
     viewModel { DispatchViewModel(get(), get(), get()) }
+    // HU11 · Asistencia e incidencias del personal
+    viewModel { pe.edu.unmsm.siderurgica.ui.screens.attendance.AttendanceViewModel(get(), get()) }
     single { FirebaseServices(androidContext()) }
     single<AuthRepository> { FirebaseAuthRepository(get()) }
     single<ProfileRepository> { FirestoreProfileRepository(get(), get()) }

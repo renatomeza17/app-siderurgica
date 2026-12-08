@@ -12,6 +12,7 @@ import pe.edu.unmsm.siderurgica.data.local.DeviceCache
 import pe.edu.unmsm.siderurgica.data.local.networkFailure
 import pe.edu.unmsm.siderurgica.domain.model.*
 import pe.edu.unmsm.siderurgica.domain.repository.BusinessRepository
+import pe.edu.unmsm.siderurgica.domain.rules.AttendanceRules
 import pe.edu.unmsm.siderurgica.domain.rules.PurchaseRules
 import pe.edu.unmsm.siderurgica.firebase.FirestoreCollections as C
 
@@ -74,6 +75,28 @@ class FirestoreBusinessRepository(
         serverDocuments(C.DISPATCHES).map(::dispatch).sortedByDescending { it.createdAt }
     }
 
+    // --- HU11: asistencia. RRHH/ADMIN ven los últimos 31 días de todo el personal; el resto, solo lo suyo. ---
+
+    override suspend fun attendance(all: Boolean): List<Attendance> = cached(if (all) "v2-attendance-all" else "v2-attendance") {
+        val records = db.collection(C.ATTENDANCE)
+        val query = if (all) records.whereGreaterThanOrEqualTo("fecha", since()) else records.whereEqualTo("uid", owner())
+        query.get(Source.SERVER).await().documents.map(::attendanceRecord).sortedByDescending { it.checkIn }
+    }
+
+    override suspend fun incidents(all: Boolean): List<Incident> = cached(if (all) "v2-incidents-all" else "v2-incidents") {
+        val records = db.collection(C.INCIDENTS)
+        val query = if (all) records.whereGreaterThanOrEqualTo("fecha", since()) else records.whereEqualTo("empleadoUid", owner())
+        query.get(Source.SERVER).await().documents.map(::incidentRecord)
+            .sortedWith(compareByDescending<Incident> { it.date }.thenByDescending { it.createdAt })
+    }
+
+    override suspend fun employees(): List<Employee> = cached("v2-employees") {
+        serverDocuments(C.USERS)
+            .filter { it.getBoolean("activo") == true && it.getString("rol").orEmpty() in listOf("ADMIN", "VENTAS", "ALMACEN", "RRHH") }
+            .map { Employee(it.id, it.getString("nombre").orEmpty().ifBlank { it.getString("email").orEmpty() }, it.getString("rol").orEmpty()) }
+            .sortedBy { it.name.lowercase() }
+    }
+
     /**
      * Ejecuta el comando de forma idempotente: el documento de auditoría `operaciones_v2/{id}`
      * garantiza que reintentar la misma operación (mismo id y payload) no la aplique dos veces.
@@ -104,6 +127,17 @@ class FirestoreBusinessRepository(
         gson.fromJson(gson.toJson(d.data.orEmpty().filterKeys { it !in timestamps }), T::class.java)
 
     private fun DocumentSnapshot.millis(field: String): Long = getTimestamp(field)?.toDate()?.time ?: 0
+
+    private fun since() = AttendanceRules.date(System.currentTimeMillis() - 31L * 24 * 60 * 60 * 1000)
+
+    private fun attendanceRecord(d: DocumentSnapshot) = Attendance(d.id, d.getString("uid").orEmpty(),
+        d.getString("nombre").orEmpty(), d.getString("fecha").orEmpty(), d.millis("ingreso"), d.millis("salida"),
+        d.getString("estado").orEmpty(), d.getLong("minutosTarde") ?: 0)
+
+    private fun incidentRecord(d: DocumentSnapshot) = Incident(d.id, d.getString("empleadoUid").orEmpty(),
+        d.getString("empleadoNombre").orEmpty(), d.getString("fecha").orEmpty(), d.getString("tipo").orEmpty(),
+        d.getString("descripcion").orEmpty(), d.getString("evidencia").orEmpty(), d.getString("registradoPor").orEmpty(),
+        d.millis("createdAt"))
 
     // --- HU10: despachos ---
 

@@ -23,7 +23,9 @@ data class BusinessCommand(val action: String = "", val target: String = "", val
     val receivedBy: String = "", val receivedAt: Long = 0,
     // HU10: ubicación capturada en el teléfono, receptor y tipo de evidencia de la entrega.
     val latitude: Double = 0.0, val longitude: Double = 0.0, val accuracyMeters: Double = 0.0,
-    val capturedAt: Long = 0, val receiver: String = "", val evidence: String = "")
+    val capturedAt: Long = 0, val receiver: String = "", val evidence: String = "",
+    // HU11: nombre de la persona y día de la incidencia (target = uid, type = tipo, reason = descripción).
+    val employeeName: String = "", val date: String = "")
 
 data class PurchaseBudget(val period: String = "", val totalCents: Long = 0, val reservedCents: Long = 0, val spentCents: Long = 0) {
     val availableCents: Long get() = totalCents - reservedCents - spentCents

@@ -15,5 +15,9 @@ data class UserProfile(
     /** Registra salida y entrega. VENTAS solo prepara el despacho y adjunta el comprobante. */
     val canDispatch get() = active && role in setOf(Role.ADMIN, Role.ALMACEN)
     val canViewDispatch get() = canDispatch || canSell
+    /** HU11: todo el personal con rol empresarial marca su propia asistencia. */
+    val canMarkAttendance get() = active && role in setOf(Role.ADMIN, Role.VENTAS, Role.ALMACEN, Role.RRHH)
+    /** HU11: RRHH y ADMIN ven la asistencia de todos y registran faltas e incidencias. */
+    val canManageAttendance get() = active && role in setOf(Role.ADMIN, Role.RRHH)
 }
 data class AuthAccount(val uid: String, val email: String, val verified: Boolean)

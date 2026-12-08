@@ -9,6 +9,7 @@ import com.google.firebase.firestore.Transaction
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import pe.edu.unmsm.siderurgica.domain.model.*
+import pe.edu.unmsm.siderurgica.domain.rules.AttendanceRules
 import pe.edu.unmsm.siderurgica.domain.rules.BusinessRules
 import pe.edu.unmsm.siderurgica.domain.rules.DispatchRules
 import pe.edu.unmsm.siderurgica.domain.rules.PurchaseRules
@@ -37,6 +38,9 @@ internal class BusinessCommandProcessor(private val db: FirebaseFirestore, priva
             CommandAction.BUDGET_SET -> setBudget(tx, id, owner, command)
             CommandAction.PURCHASE_STATE -> decidePurchase(tx, id, owner, command)
             CommandAction.MOVEMENT -> manualMovement(tx, id, owner, command)
+            CommandAction.ATTENDANCE_IN,
+            CommandAction.ATTENDANCE_OUT -> markAttendance(tx, id, owner, command)
+            CommandAction.INCIDENT_CREATE -> createIncident(tx, id, owner, command)
             else -> error("Operación comercial desconocida.")
         }
     }
@@ -289,6 +293,46 @@ internal class BusinessCommandProcessor(private val db: FirebaseFirestore, priva
     }
 
     // --- helpers ---
+
+    // --- HU11: asistencia e incidencias ---
+
+    /** Un documento por persona y día; la hora es la del teléfono al marcar (aunque se sincronice después). */
+    private fun markAttendance(tx: Transaction, id: String, owner: String, c: BusinessCommand) {
+        AttendanceRules.time(c.capturedAt)
+        val date = AttendanceRules.date(c.capturedAt)
+        val recordId = AttendanceRules.recordId(owner, date)
+        require(c.target == recordId) { "La marcación no corresponde a este día." }
+        val ref = doc(C.ATTENDANCE, recordId)
+        val d = tx.get(ref)
+        val at = Timestamp(Date(c.capturedAt))
+        if (c.action == CommandAction.ATTENDANCE_IN) {
+            AttendanceRules.checkIn(d.exists())
+            tx.set(ref, mapOf(
+                "uid" to owner, "nombre" to c.employeeName.trim().take(80), "fecha" to date, "ingreso" to at,
+                "estado" to AttendanceRules.status(c.capturedAt), "minutosTarde" to AttendanceRules.lateMinutes(c.capturedAt),
+                "lastOperation" to id, "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()))
+        } else {
+            AttendanceRules.checkOut(d.getTimestamp("ingreso")?.toDate()?.time ?: 0,
+                d.getTimestamp("salida")?.toDate()?.time ?: 0, c.capturedAt)
+            tx.update(ref, mapOf("salida" to at, "lastOperation" to id, "updatedAt" to FieldValue.serverTimestamp()))
+        }
+    }
+
+    /** Solo RRHH o ADMIN; target es el uid de la persona y la evidencia es texto opcional. */
+    private fun createIncident(tx: Transaction, id: String, owner: String, c: BusinessCommand) {
+        require(tx.get(doc(C.USERS, owner)).getString("rol") in listOf(UserRole.ADMIN, "RRHH")) {
+            "Solo RRHH o administración registran incidencias." }
+        AttendanceRules.employee(c.target)
+        val employee = tx.get(doc(C.USERS, c.target))
+        require(employee.exists()) { "La persona no existe. Actualiza el listado." }
+        AttendanceRules.incidentType(c.type)
+        tx.set(doc(C.INCIDENTS, id), mapOf(
+            "empleadoUid" to c.target,
+            "empleadoNombre" to employee.getString("nombre").orEmpty().ifBlank { c.employeeName.trim() }.take(80),
+            "fecha" to AttendanceRules.day(c.date), "tipo" to c.type,
+            "descripcion" to AttendanceRules.description(c.reason), "evidencia" to AttendanceRules.evidence(c.evidence),
+            "registradoPor" to owner, "lastOperation" to id, "createdAt" to FieldValue.serverTimestamp()))
+    }
 
     private fun doc(collection: String, id: String): DocumentReference = db.collection(collection).document(id)
 

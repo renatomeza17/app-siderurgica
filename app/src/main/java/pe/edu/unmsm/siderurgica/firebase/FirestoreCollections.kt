@@ -17,6 +17,8 @@ object FirestoreCollections {
     const val SUPPLIERS = "proveedores"
     const val USERS = "usuarios"
     const val BUDGETS = "presupuestos_compras"
+    const val ATTENDANCE = "asistencias_v2"
+    const val INCIDENTS = "incidencias_v2"
 
     fun forKind(kind: String): String = when (kind) {
         RecordKind.QUOTES -> QUOTES

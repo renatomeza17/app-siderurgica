@@ -43,6 +43,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
             ActionCard("Ventas", "Ventas generadas desde pedidos", Icons.Default.ShoppingCart) { navigate("sales") }
         }
         if (profile.canViewDispatch) ActionCard("Despachos", "Preparar, rastrear con GPS y confirmar entregas", Icons.Default.Place) { navigate("dispatch") }
+        if (profile.canMarkAttendance) ActionCard("Asistencia", if (profile.canManageAttendance) "Personal, tardanzas, faltas e incidencias" else "Ingreso, salida e incidencias", Icons.Default.CheckCircle) { navigate("attendance") }
         ActionCard("Borradores y sincronización", "SQLite y envíos con WorkManager", Icons.Default.Edit) { navigate("drafts") }
         if (profile.canSell) ActionCard("Histórico de la etapa anterior", "Registros comerciales de un solo producto", Icons.Default.List) { navigate("legacy") }
         pe.edu.unmsm.siderurgica.notifications.NotificationSetup(profile.uid, profile.canManageProducts)

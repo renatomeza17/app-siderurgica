@@ -17,10 +17,10 @@ class BusinessCodesTest {
     }
 
     /**
-     * PENDIENTE: despachos_v2 (HU10) aún no tiene `match` en firestore.rules del repositorio.
-     * Cuando se agregue la regla, quítalo de esta lista: el test fallará si se olvida.
+     * Colecciones que aún no tienen `match` en firestore.rules. despachos_v2 (HU10) ya tiene su regla.
+     * Si agregas una aquí, el test fallará cuando se cree su regla, para que la quites.
      */
-    private val collectionsWithoutRule = setOf(FirestoreCollections.DISPATCHES)
+    private val collectionsWithoutRule = emptySet<String>()
 
     /** Toda colección que escribe la app debe tener su `match` en firestore.rules (si no, la regla final la bloquea). */
     @Test fun everyCollectionHasAFirestoreRule() {

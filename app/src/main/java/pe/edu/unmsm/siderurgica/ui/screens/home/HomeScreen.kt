@@ -69,6 +69,12 @@ import pe.edu.unmsm.siderurgica.ui.common.*
                 ActionCard("Capturar documento", "Fotografía, OCR y códigos", Icons.Default.Create) { navigate("documents") }
             }
         }
+        if (profile.canMarkAttendance) {
+            SectionTitle("Personal")
+            ActionCard("Asistencia",
+                if (profile.canManageAttendance) "Marcaciones del personal, faltas e incidencias" else "Marca tu ingreso y salida",
+                Icons.Default.CheckCircle) { navigate("attendance") }
+        }
         SectionTitle("General")
         ActionCard("Borradores y sincronización", "Revisa los envíos locales de esta cuenta", Icons.Default.Refresh) { navigate("drafts") }
         ActionCard("Tu cuenta", "Perfil y permisos de acceso", Icons.Default.AccountCircle) { navigate("more") }
