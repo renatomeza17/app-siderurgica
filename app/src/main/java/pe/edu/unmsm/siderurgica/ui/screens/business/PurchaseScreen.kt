@@ -26,7 +26,7 @@ import pe.edu.unmsm.siderurgica.ui.common.*
     Page(when(page){"new"->"Nueva orden de compra";"budget"->"Presupuesto de compras";"receive"->"Recibir mercadería";"detail"->"Detalle de orden";else->"Órdenes de compra"},
         when(page){"new"->"Registra los productos y precios acordados con el proveedor.";"receive"->"Comprueba los productos entregados y registra su documento.";"budget"->"Consulta y administra el límite de compras del mes.";else->"Consulta y da seguimiento a tus compras."}) {
         Notice(s.message)
-        if(s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        BusyBar(s.busy)
         if(page!="list") OutlinedButton(onClick={page="list"}){Text("Volver a órdenes")}
         when(page) {
             "new" -> RecordForm(RecordKind.PURCHASES,s,vm)
@@ -80,19 +80,17 @@ import pe.edu.unmsm.siderurgica.ui.common.*
                     Text("Reservado ${money(s.budget.reservedCents)}")
                     TextButton(onClick={page="budget"}){Text("Administrar presupuesto")}
                 }
-                OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Buscar proveedor, producto o código")})
+                SearchField(search,{search=it},"Buscar proveedor, producto o código")
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf("Todos",RecordStatus.PENDING,RecordStatus.APPROVED_F,RecordStatus.RECEIVED,RecordStatus.REJECTED_F,RecordStatus.CANCELLED).forEach { f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else purchaseStatus(f))}) }
                 }
                 val records=s.records.filter{(filter=="Todos"||it.status==filter)&&(it.client.contains(search,true)||it.id.contains(search,true)||it.lines.any{l->l.name.contains(search,true)})}
                 if(records.isEmpty()&&!s.busy) EmptyCard("Sin órdenes","Registra una orden o actualiza después de sincronizar.")
-                records.forEach { order->OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text(order.client,style=MaterialTheme.typography.titleMedium)
-                    StatusBadge(purchaseStatus(order.status))
-                    Text(order.lines.joinToString(" · "){"${it.name} × ${it.quantity}"})
-                    Text("${money(order.totalCents)} · ${purchaseCode(order.id)}")
-                    TextButton(onClick={selected=order.id;page="detail"}){Text("Ver detalle")}
-                } } }
+                records.forEach { order->
+                    ListCard(title=order.client,status=purchaseStatus(order.status),
+                        supporting=order.lines.joinToString(" · "){"${it.name} × ${it.quantity}"},
+                        amount=money(order.totalCents),meta=purchaseCode(order.id)) { selected=order.id;page="detail" }
+                }
             }
         }
     }
@@ -105,7 +103,7 @@ internal fun purchaseStatus(s:String)=when(s){
     RecordStatus.CANCELLED->"Cancelada"
     else->s
 }
-private fun purchaseDate(value:Long)=if(value>0)java.text.DateFormat.getDateTimeInstance().format(java.util.Date(value))else "Sin fecha"
+private fun purchaseDate(value:Long)=formatDate(value,"Sin fecha")
 @Composable private fun PurchaseBudgetForm(s:BusinessState,vm:BusinessViewModel) {
     var period by rememberSaveable(s.period){mutableStateOf(s.period)}
     var amount by rememberSaveable(s.budget){mutableStateOf(java.math.BigDecimal.valueOf(s.budget.totalCents,2).toPlainString())}
@@ -142,5 +140,9 @@ private fun purchaseDate(value:Long)=if(value>0)java.text.DateFormat.getDateTime
 
 internal fun purchaseCode(id:String)="OC-"+id.take(8).uppercase()
 @Composable private fun PurchaseCard(title:String,content:@Composable ColumnScope.()->Unit){
-    OutlinedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary);content()}}
+    ElevatedCard(Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.large,
+        colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surface),
+        elevation=CardDefaults.elevatedCardElevation(defaultElevation=1.dp)){
+        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary);content()}
+    }
 }

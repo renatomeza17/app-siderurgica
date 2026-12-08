@@ -5,6 +5,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -114,24 +117,28 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
                 listOf("quotes" to "Cotizaciones","orders" to "Pedidos","sales" to "Ventas").forEach{(route,label)->FilterChip(kind==route,{navigate(route)},label={Text(label)})}
             }
             Notice(state.message)
-            if(state.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(kind!="sales")Button(onClick={page="form";vm.clearMessage()},enabled=!state.busy,modifier=Modifier.fillMaxWidth()){Text(if(kind=="quotes")"Nueva cotización" else "Nuevo pedido directo")}
-            OutlinedButton(onClick={vm.refresh(kind)},enabled=!state.busy){Text("Actualizar listado")}
-            OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),label={Text("Buscar cliente, producto o código")},singleLine=true)
+            BusyBar(state.busy)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                if(kind!="sales")Button(onClick={page="form";vm.clearMessage()},enabled=!state.busy,modifier=Modifier.weight(1f)){
+                    Icon(Icons.Default.Add,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp))
+                    Text(if(kind=="quotes")"Nueva cotización" else "Nuevo pedido")
+                }
+                OutlinedButton(onClick={vm.refresh(kind)},enabled=!state.busy){
+                    Icon(Icons.Default.Refresh,null,Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text("Actualizar")
+                }
+            }
+            SearchField(search,{search=it},"Buscar cliente, producto o código")
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){statusFilters(kind).forEach{f->FilterChip(filter==f,{filter=f},label={Text(if(f=="Todos")f else commercialStatus(kind,f))})}}
             val records=state.records.filter{r->(filter=="Todos"||r.status==filter)&&(r.client.contains(search,true)||r.id.contains(search,true)||r.lines.any{it.name.contains(search,true)})}
-            Text("${records.size} registros")
+            Text(plural(records.size,"registro"),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(records.isEmpty()&&!state.busy)EmptyCard("Sin resultados","Crea un registro o cambia la búsqueda. Si enviaste una operación, espera su confirmación en Borradores y actualiza.")
-            records.forEach{record->OutlinedCard(onClick={selectedId=record.id;page="detail";vm.clearMessage()},modifier=Modifier.fillMaxWidth()){
-                Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text(record.client,style=MaterialTheme.typography.titleLarge)
-                    StatusBadge(commercialStatus(kind,record.status))
-                    Text(record.lines.joinToString(" · "){"${it.name} × ${it.quantity}"})
-                    Text(money(record.totalCents),style=MaterialTheme.typography.headlineSmall,color=MaterialTheme.colorScheme.primary)
-                    Text("${record.id.take(12)} · ${date(record.createdAt)}",style=MaterialTheme.typography.bodySmall)
-                    Text("Abrir detalle",color=MaterialTheme.colorScheme.primary)
+            records.forEach{record->
+                ListCard(title=record.client,status=commercialStatus(kind,record.status),
+                    supporting=record.lines.joinToString(" · "){"${it.name} × ${it.quantity}"},
+                    amount=money(record.totalCents),meta="${record.id.take(8).uppercase()} · ${date(record.createdAt)}"){
+                    selectedId=record.id;page="detail";vm.clearMessage()
                 }
-            }}
+            }
         }
     }
     decision?.let{action->DecisionDialog(action,state.busy,onDismiss={decision=null},onConfirm={reason,channel->
@@ -146,7 +153,7 @@ private data class DecisionAction(val record:BusinessRecord,val quote:Boolean,va
     })}
 }
 
-private fun date(time:Long)=if(time<=0)"Sin fecha disponible" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))
+private fun date(time:Long)=formatDate(time)
 @Composable private fun RecordSummary(kind:String,record:BusinessRecord){
     SectionTitle(record.client)
     Text("RUC: ${record.ruc.ifBlank{"No indicado"}}")
