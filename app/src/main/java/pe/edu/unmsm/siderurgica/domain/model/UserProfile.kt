@@ -13,7 +13,10 @@ data class UserProfile(
     val canManageProducts get() = active && role in setOf(Role.ADMIN, Role.ALMACEN)
     val canSell get() = active && role in setOf(Role.ADMIN, Role.VENTAS)
     /** Registra salida y entrega. VENTAS solo prepara el despacho y adjunta el comprobante. */
+    
     val canDispatch get() = active && role in setOf(Role.ADMIN, Role.ALMACEN)
+    /** ADMIN, RRHH y ALMACÉN pueden registrar y dar seguimiento a inspecciones de EPP. */
+    val canManageSafety get() = active && role in setOf(Role.ADMIN, Role.RRHH, Role.ALMACEN)
     val canViewDispatch get() = canDispatch || canSell
     /** HU11: todo el personal con rol empresarial marca su propia asistencia. */
     val canMarkAttendance get() = active && role in setOf(Role.ADMIN, Role.VENTAS, Role.ALMACEN, Role.RRHH)
