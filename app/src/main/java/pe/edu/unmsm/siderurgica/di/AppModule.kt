@@ -35,6 +35,7 @@ val appModule = module {
     single { FirestoreSupplierRepository(get(), get()) }
     single { PurchaseEvidenceRepository(androidContext(),get(),get()) }
     single { DispatchEvidenceRepository(androidContext(),get(),get()) }
+    single<SafetyRepository> { FirestoreSafetyRepository(androidContext(), get(), get()) }
     single { LocationProvider(androidContext()) }
     single { DocumentRepository(get(), get(), get()) }
     single<RucApi> { Retrofit.Builder().baseUrl("https://api.decolecta.com/")
@@ -62,6 +63,7 @@ val appModule = module {
     viewModel { HomeViewModel(get(), get()) }
     viewModel { ProductViewModel(get()) }
     viewModel { DashboardViewModel(get(), get()) }
+    viewModel { SafetyViewModel(get()) }
     viewModel { QuoteViewModel(get(), get(), get()) }
     viewModel { SalesViewModel(get()) }
     // HU13 · Asistente IA (Gemini) y recomendaciones de reposición
